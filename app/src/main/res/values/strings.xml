@@ -102,4 +102,8 @@
     <string name="reason_similar_text">مستندات متشابهة النص</string>
     <string name="reason_ai_text">مستندات متشابهة المعنى (ذكاء اصطناعي)</string>
     <string name="reason_similar_size">أحجام متقاربة (احتمال أقل)</string>
+    <string name="keep_best">الاحتفاظ بالأفضل (ذكاء اصطناعي)</string>
+    <string name="keep_oldest">الاحتفاظ بالأقدم</string>
+    <string name="keep_newest">الاحتفاظ بالأحدث</string>
+    <string name="keep_largest">الاحتفاظ بالأكبر حجماً</string>
 </resources>

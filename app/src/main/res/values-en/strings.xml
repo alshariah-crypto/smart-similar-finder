@@ -102,4 +102,8 @@
     <string name="reason_similar_text">Similar-text documents</string>
     <string name="reason_ai_text">Similar-meaning documents (AI)</string>
     <string name="reason_similar_size">Close sizes (lower confidence)</string>
+    <string name="keep_best">Keep the best (AI)</string>
+    <string name="keep_oldest">Keep the oldest</string>
+    <string name="keep_newest">Keep the newest</string>
+    <string name="keep_largest">Keep the largest</string>
 </resources>

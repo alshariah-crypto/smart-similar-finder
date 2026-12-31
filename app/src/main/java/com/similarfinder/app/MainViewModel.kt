@@ -14,6 +14,7 @@ import com.similarfinder.app.actions.FileActions
 import com.similarfinder.app.data.DuplicateGroup
 import com.similarfinder.app.data.FileItem
 import com.similarfinder.app.data.FileKind
+import com.similarfinder.app.data.KeepRule
 import com.similarfinder.app.data.ScanMode
 import com.similarfinder.app.data.ScanProgress
 import com.similarfinder.app.data.ScanSettings
@@ -168,6 +169,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         st.copy(selected = st.selected + ids)
     }
 
+    /** يطبّق قاعدة اختيار "الأصل" على المجموعات الظاهرة ثم يحدد كل ما عداه. */
+    fun applyKeepRule(rule: KeepRule) = _state.update { st ->
+        val visible = st.visibleGroups.map { it.id }.toSet()
+        val newGroups = st.groups.map { g ->
+            if (g.id !in visible) g else {
+                val keep = when (rule) {
+                    KeepRule.BEST -> g.items.firstOrNull { it.id == g.bestId } ?: g.items.first()
+                    KeepRule.OLDEST -> g.items.minBy { it.modified }
+                    KeepRule.NEWEST -> g.items.maxBy { it.modified }
+                    KeepRule.LARGEST -> g.items.maxBy { it.size }
+                }
+                g.copy(keepId = keep.id, items = listOf(keep) + g.items.filter { it.id != keep.id })
+            }
+        }
+        val ids = newGroups.filter { it.id in visible }.flatMap { g -> g.items.filter { it.id != g.keepId }.map { it.id } }
+        st.copy(groups = newGroups, selected = st.selected + ids)
+    }
+
     fun clearSelection() = _state.update { it.copy(selected = emptySet()) }
 
     fun setKeep(g: DuplicateGroup, id: String) = _state.update { st ->
@@ -215,7 +234,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val ng = st.groups.mapNotNull { g ->
                 val left = g.items.filter { it.id !in ids }
                 if (left.size < 2) null
-                else g.copy(items = left, keepId = if (left.any { it.id == g.keepId }) g.keepId else left.first().id)
+                else g.copy(items = left, keepId = if (left.any { it.id == g.keepId }) g.keepId else left.first().id,
+                    bestId = if (left.any { it.id == g.bestId }) g.bestId else left.first().id)
             }
             st.copy(groups = ng, selected = st.selected - ids, freedBytes = st.freedBytes + bytes)
         }

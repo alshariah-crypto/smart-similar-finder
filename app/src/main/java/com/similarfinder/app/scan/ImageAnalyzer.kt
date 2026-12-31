@@ -42,6 +42,17 @@ class ImageFeatures(
     }
 }
 
+/** مصفوفة بكسلات ARGB مستقلة عن Android (تسهّل الاختبار على JVM). */
+class Px(val w: Int, val h: Int, val data: IntArray) {
+    companion object {
+        fun of(b: Bitmap): Px {
+            val px = IntArray(b.width * b.height)
+            b.getPixels(px, 0, b.width, 0, 0, b.width, b.height)
+            return Px(b.width, b.height, px)
+        }
+    }
+}
+
 /** خوارزميات البصمة الإدراكية (Perceptual Hashing) والتحليل البصري. */
 object Perceptual {
 
@@ -49,10 +60,8 @@ object Perceptual {
     private val cosTable = Array(8) { u -> DoubleArray(32) { x -> cos((2 * x + 1) * u * PI / 64.0) } }
 
     /** تصغير بمتوسط المساحة إلى رمادي tw×th (أدق من التصغير الخطي). */
-    fun grayResize(src: Bitmap, tw: Int, th: Int): FloatArray {
-        val w = src.width; val h = src.height
-        val px = IntArray(w * h)
-        src.getPixels(px, 0, w, 0, 0, w, h)
+    fun grayResize(src: Px, tw: Int, th: Int): FloatArray {
+        val w = src.w; val h = src.h; val px = src.data
         val out = FloatArray(tw * th)
         for (ty in 0 until th) {
             val y0 = ty * h / th; val y1 = max(y0 + 1, (ty + 1) * h / th)
@@ -74,18 +83,18 @@ object Perceptual {
         return out
     }
 
-    fun dHash(src: Bitmap): Long {
+    fun dHash(src: Px): Long {
         val g = grayResize(src, 9, 8)
         var hash = 0L
         var bit = 0
         for (y in 0 until 8) for (x in 0 until 8) {
-            if (g[y * 9 + x] > g[y * 9 + x + 1]) hash = hash or (1L shl bit)
+            if (g[y * 9 + x] > g[y * 9 + x + 1] + 1.0f) hash = hash or (1L shl bit)
             bit++
         }
         return hash
     }
 
-    fun pHash(src: Bitmap): Long {
+    fun pHash(src: Px): Long {
         val n = 32
         val g = grayResize(src, n, n)
         // DCT مفصولة: صفوف ثم أعمدة (نحتاج 8×8 الأولى فقط)
@@ -108,20 +117,24 @@ object Perceptual {
         return hash
     }
 
-    fun histogram(src: Bitmap): ByteArray {
+    /** مدرج لوني 4×4×4 من عيّنة 48×48 بمتوسط المساحة. */
+    fun histogram(src: Px): ByteArray {
         val s = 48
-        val small = Bitmap.createScaledBitmap(src, s, s, true)
-        val px = IntArray(s * s)
-        small.getPixels(px, 0, s, 0, 0, s, s)
-        if (small !== src) small.recycle()
         val bins = IntArray(64)
-        for (p in px) {
-            val r = ((p shr 16) and 0xFF) shr 6
-            val g = ((p shr 8) and 0xFF) shr 6
-            val b = (p and 0xFF) shr 6
-            bins[(r shl 4) or (g shl 2) or b]++
+        var total = 0
+        for (ty in 0 until s) {
+            val y = min(src.h - 1, (ty * src.h + src.h / 2) / s)
+            for (tx in 0 until s) {
+                val x = min(src.w - 1, (tx * src.w + src.w / 2) / s)
+                val p = src.data[y * src.w + x]
+                val r = ((p shr 16) and 0xFF) shr 6
+                val g = ((p shr 8) and 0xFF) shr 6
+                val b = (p and 0xFF) shr 6
+                bins[(r shl 4) or (g shl 2) or b]++
+                total++
+            }
         }
-        return ByteArray(64) { ((bins[it] * 255L) / px.size).coerceAtMost(255).toByte() }
+        return ByteArray(64) { ((bins[it] * 255L) / total).coerceAtMost(255).toByte() }
     }
 
     fun histIntersection(a: ByteArray, b: ByteArray): Float {
@@ -131,7 +144,7 @@ object Perceptual {
     }
 
     /** تباين لابلاس: كلما زاد كانت الصورة أحدّ (أقل ضبابية). */
-    fun sharpness(src: Bitmap): Float {
+    fun sharpness(src: Px): Float {
         val n = 96
         val g = grayResize(src, n, n)
         var sum = 0.0; var sumSq = 0.0; var cnt = 0
@@ -143,9 +156,13 @@ object Perceptual {
         return (sumSq / cnt - mean * mean).toFloat()
     }
 
-    fun features(bmp: Bitmap, w: Int, h: Int) = ImageFeatures(
-        pHash(bmp), dHash(bmp), histogram(bmp), sharpness(bmp), w, h
+    fun features(px: Px, w: Int, h: Int) = ImageFeatures(
+        pHash(px), dHash(px), histogram(px), sharpness(px), w, h
     )
+
+    fun features(bmp: Bitmap, w: Int, h: Int) = features(Px.of(bmp), w, h)
+    fun pHash(b: Bitmap) = pHash(Px.of(b))
+    fun dHash(b: Bitmap) = dHash(Px.of(b))
 }
 
 object BitmapLoader {

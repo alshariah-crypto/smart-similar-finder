@@ -106,6 +106,7 @@ import com.similarfinder.app.Screen
 import com.similarfinder.app.data.DuplicateGroup
 import com.similarfinder.app.data.FileItem
 import com.similarfinder.app.data.FileKind
+import com.similarfinder.app.data.KeepRule
 import com.similarfinder.app.data.MatchReason
 import com.similarfinder.app.data.ScanMode
 import java.io.File
@@ -156,6 +157,11 @@ fun AppRoot(vm: MainViewModel) {
     val st by vm.state.collectAsStateWithLifecycle()
     val snack = remember { SnackbarHostState() }
     LaunchedEffect(st.message) { st.message?.let { snack.showSnackbar(it); vm.consumeMessage() } }
+    val view = androidx.compose.ui.platform.LocalView.current
+    androidx.compose.runtime.DisposableEffect(st.screen == Screen.SCANNING || st.busy != null) {
+        view.keepScreenOn = st.screen == Screen.SCANNING || st.busy != null
+        onDispose { view.keepScreenOn = false }
+    }
     BackHandler(enabled = st.screen != Screen.HOME) {
         if (st.screen == Screen.SCANNING) vm.cancelScan() else vm.backToHome()
     }
@@ -314,8 +320,19 @@ private fun ResultsScreen(st: com.similarfinder.app.UiState, vm: MainViewModel) 
                         Text(stringResource(R.string.results_title), fontWeight = FontWeight.Bold, fontSize = 18.sp)
                         Text(stringResource(R.string.results_summary, groups.size, size(reclaimable)), fontSize = 12.sp)
                     }
-                    TextButton({ vm.autoSelectAll() }, colors = ButtonDefaults.textButtonColors(contentColor = Color.White)) {
-                        Icon(Icons.Rounded.AutoAwesome, null); Spacer(Modifier.width(4.dp)); Text(stringResource(R.string.smart_select))
+                    var keepMenu by remember { mutableStateOf(false) }
+                    Box {
+                        TextButton({ keepMenu = true }, colors = ButtonDefaults.textButtonColors(contentColor = Color.White)) {
+                            Icon(Icons.Rounded.AutoAwesome, null); Spacer(Modifier.width(4.dp)); Text(stringResource(R.string.smart_select))
+                        }
+                        DropdownMenu(keepMenu, { keepMenu = false }) {
+                            listOf(
+                                KeepRule.BEST to R.string.keep_best, KeepRule.OLDEST to R.string.keep_oldest,
+                                KeepRule.NEWEST to R.string.keep_newest, KeepRule.LARGEST to R.string.keep_largest
+                            ).forEach { (rule, label) ->
+                                DropdownMenuItem({ Text(stringResource(label)) }, { keepMenu = false; vm.applyKeepRule(rule) })
+                            }
+                        }
                     }
                 }
                 val kinds = st.groups.map { it.kind }.distinct()

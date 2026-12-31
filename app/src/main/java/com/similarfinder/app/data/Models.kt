@@ -43,10 +43,14 @@ data class DuplicateGroup(
     val similarity: Int,
     val items: List<FileItem>,
     /** العناصر التي يقترح الذكاء الاصطناعي الاحتفاظ بها (الأفضل جودة) */
-    val keepId: String
+    val keepId: String,
+    /** أفضل نسخة حسب تحليل الذكاء الاصطناعي (ثابتة حتى لو غيّر المستخدم الأصل) */
+    val bestId: String = keepId
 ) {
     val reclaimable: Long get() = items.filter { it.id != keepId }.sumOf { it.size }
 }
+
+enum class KeepRule { BEST, OLDEST, NEWEST, LARGEST }
 
 enum class ScanMode(val kinds: Set<FileKind>) {
     ALL(setOf(FileKind.IMAGE, FileKind.VIDEO, FileKind.AUDIO, FileKind.DOCUMENT, FileKind.OTHER)),
