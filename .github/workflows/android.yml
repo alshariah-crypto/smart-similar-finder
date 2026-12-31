@@ -6,6 +6,9 @@ on:
     tags: ["v*"]
   pull_request:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -22,14 +25,24 @@ jobs:
         run: ./gradlew assembleDebug
       - name: Build release APK
         run: ./gradlew assembleRelease
+      - name: Prepare release APK
+        run: cp app/build/outputs/apk/release/app-release.apk SimilarFinder-release.apk
       - uses: actions/upload-artifact@v4
         with:
           name: apk
           path: |
             app/build/outputs/apk/debug/*.apk
-            app/build/outputs/apk/release/*.apk
+            SimilarFinder-release.apk
       - name: Publish release (tags only)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: app/build/outputs/apk/release/*.apk
+          name: "كاشف المتشابهات الذكي ${{ github.ref_name }}"
+          body: |
+            تطبيق **كاشف المتشابهات الذكي** للأندرويد (Kotlin + Jetpack Compose + ذكاء اصطناعي محلي MediaPipe).
+
+            ### التثبيت
+            1. نزّل ملف **SimilarFinder-release.apk** أدناه.
+            2. افتحه على هاتف أندرويد واسمح بالتثبيت من هذا المصدر.
+            3. امنح إذن الوسائط وإذن **الوصول لكل الملفات** لفحص المستندات والحذف المباشر.
+          files: SimilarFinder-release.apk
