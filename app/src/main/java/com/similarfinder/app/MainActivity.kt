@@ -1,0 +1,90 @@
+package com.similarfinder.app
+
+import android.content.Intent
+import android.content.IntentSender
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.Settings
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import com.google.android.gms.auth.api.identity.AuthorizationRequest
+import com.google.android.gms.auth.api.identity.Identity
+import com.google.android.gms.common.api.Scope
+import com.similarfinder.app.actions.DriveUploader
+import com.similarfinder.app.ui.AppRoot
+import com.similarfinder.app.ui.AppTheme
+
+class MainActivity : ComponentActivity(), Host {
+    private val vm: MainViewModel by viewModels()
+
+    private val permLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        vm.refreshPermissions()
+    }
+    private val senderLauncher = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { r ->
+        vm.onDeleteResult(r.resultCode == RESULT_OK)
+    }
+    private val folderLauncher = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        vm.onFolderPicked(uri)
+    }
+    private val driveLauncher = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { r ->
+        try {
+            val res = Identity.getAuthorizationClient(this).getAuthorizationResultFromIntent(r.data)
+            vm.onDriveToken(res.accessToken)
+        } catch (e: Exception) {
+            vm.onDriveToken(null, e.message)
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        vm.host = this
+        setContent { AppTheme { AppRoot(vm) } }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        vm.refreshPermissions()
+    }
+
+    override fun onDestroy() {
+        if (vm.host === this) vm.host = null
+        super.onDestroy()
+    }
+
+    // ---- Host ----
+    override fun requestPermissions() {
+        permLauncher.launch(MainViewModel.requiredPermissions())
+    }
+
+    override fun openAllFilesSettings() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        try {
+            startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")))
+        } catch (_: Exception) {
+            startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+        }
+    }
+
+    override fun launchSender(sender: IntentSender) {
+        senderLauncher.launch(IntentSenderRequest.Builder(sender).build())
+    }
+
+    override fun pickFolder() { folderLauncher.launch(null) }
+
+    override fun authorizeDrive() {
+        val req = AuthorizationRequest.builder().setRequestedScopes(listOf(Scope(DriveUploader.SCOPE))).build()
+        Identity.getAuthorizationClient(this).authorize(req)
+            .addOnSuccessListener { r ->
+                if (r.hasResolution()) {
+                    driveLauncher.launch(IntentSenderRequest.Builder(r.pendingIntent!!.intentSender).build())
+                } else vm.onDriveToken(r.accessToken)
+            }
+            .addOnFailureListener { vm.onDriveToken(null, it.message) }
+    }
+}

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- درع -->
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M54,24 L78,32 L78,54 C78,68 68,78 54,84 C40,78 30,68 30,54 L30,32 Z" />
+    <!-- ورقتان متشابهتان -->
+    <path android:fillColor="#FFB070"
+        android:pathData="M42,38 h16 a2,2 0 0 1 2,2 v20 a2,2 0 0 1 -2,2 h-16 a2,2 0 0 1 -2,-2 v-20 a2,2 0 0 1 2,-2 z" />
+    <path android:fillColor="#FF7A1A"
+        android:pathData="M48,44 h16 a2,2 0 0 1 2,2 v20 a2,2 0 0 1 -2,2 h-16 a2,2 0 0 1 -2,-2 v-20 a2,2 0 0 1 2,-2 z" />
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M51,50 h10 v2 h-10 z M51,55 h10 v2 h-10 z M51,60 h6 v2 h-6 z" />
+</vector>

@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">كاشف المتشابهات الذكي</string>
+    <string name="app_tagline">ابحث عن الملفات المكررة والمتشابهة بدقة عالية بالذكاء الاصطناعي ثم احذفها أو انقلها أو احفظها في Google Drive</string>
+    <string name="scan_all">فحص شامل ذكي</string>
+    <string name="choose_type">أو اختر نوع الفحص</string>
+    <string name="mode_images">الصور</string>
+    <string name="mode_videos">الفيديوهات</string>
+    <string name="mode_docs">المستندات</string>
+    <string name="mode_audio">الصوتيات</string>
+    <string name="mode_other">ملفات أخرى (تطبيقات، ضغط…)</string>
+    <string name="mode_size">أحجام متقاربة</string>
+    <string name="how_title">كيف يعمل التطبيق؟</string>
+    <string name="how_body" formatted="false">• تطابق تام 100% عبر بصمة SHA-256\n• تشابه بصري للصور والفيديو (pHash + dHash + الألوان)\n• تشابه دلالي بالذكاء الاصطناعي (MobileNet) حتى لو اختلف الحجم أو القص أو الفلتر\n• تشابه المستندات بالنص (MinHash/SimHash) وبالمعنى (Universal Sentence Encoder)\n• اقتراح تلقائي لأفضل نسخة للاحتفاظ بها (الأعلى جودة ووضوحاً)</string>
+    <string name="privacy_note">كل التحليل يتم على هاتفك دون إرسال ملفاتك لأي خادم. الإنترنت يُستخدم فقط عند الرفع إلى Google Drive بطلبك.</string>
+    <string name="perm_media_title">إذن الوصول إلى الوسائط</string>
+    <string name="perm_media_body">نحتاج صلاحية قراءة الصور والفيديو والصوت لفحصها.</string>
+    <string name="perm_grant">منح الإذن</string>
+    <string name="perm_all_title">الوصول لكل الملفات (موصى به)</string>
+    <string name="perm_all_body">لفحص المستندات والملفات الأخرى (PDF وWord وغيرها) وللحذف المباشر بدون تأكيدات متكررة.</string>
+    <string name="perm_enable">تفعيل</string>
+    <string name="cancel">إلغاء</string>
+    <string name="files_found" formatted="true">تم العثور على %1$d ملف</string>
+    <string name="scan_tip">الفحص الأول أبطأ لأنه يبني بصمات الملفات، أما الفحص التالي فسريع جداً بفضل الذاكرة المؤقتة.</string>
+    <string name="stage_listing">جارٍ جمع الملفات…</string>
+    <string name="stage_exact_quick">التطابق التام: بصمة سريعة</string>
+    <string name="stage_exact_full">التطابق التام: تحقق SHA-256</string>
+    <string name="stage_images">تحليل الصور (بصمة إدراكية)</string>
+    <string name="stage_images_ai">تحليل الصور بالذكاء الاصطناعي</string>
+    <string name="stage_videos">تحليل إطارات الفيديو</string>
+    <string name="stage_audio">تحليل الصوتيات</string>
+    <string name="stage_docs">قراءة المستندات وتحليلها</string>
+    <string name="stage_compare">مقارنة وتجميع النتائج…</string>
+    <string name="results_title">نتائج الفحص</string>
+    <string name="results_summary" formatted="true">%1$d مجموعة • يمكن توفير %2$s</string>
+    <string name="smart_select">تحديد ذكي</string>
+    <string name="ai_used">✦ تم استخدام الذكاء الاصطناعي المحلي في التحليل</string>
+    <string name="kind_all">الكل</string>
+    <string name="kind_images">صور</string>
+    <string name="kind_videos">فيديو</string>
+    <string name="kind_audio">صوت</string>
+    <string name="kind_docs">مستندات</string>
+    <string name="kind_other">أخرى</string>
+    <string name="no_results">لا توجد ملفات متشابهة 🎉</string>
+    <string name="no_results_hint">جرّب رفع حساسية التشابه من الإعدادات أو فحص نوع آخر.</string>
+    <string name="freed" formatted="true">تم تحرير %1$s</string>
+    <string name="group_info" formatted="true">%1$d ملفات • توفير %2$s</string>
+    <string name="best_keep">★ الأفضل — يُقترح الاحتفاظ به</string>
+    <string name="make_original">اجعله الأصل</string>
+    <string name="select_dups">تحديد المكرر</string>
+    <string name="deselect">إلغاء التحديد</string>
+    <string name="deselect_all">إلغاء الكل</string>
+    <string name="selected_info" formatted="true">%1$d محدد • %2$s</string>
+    <string name="delete">حذف</string>
+    <string name="move">نقل</string>
+    <string name="save_copy">حفظ نسخة</string>
+    <string name="drive">Drive</string>
+    <string name="drive_upload">رفع إلى Google Drive</string>
+    <string name="drive_upload_delete">رفع إلى Drive ثم حذف من الهاتف</string>
+    <string name="confirm_delete_title">تأكيد الحذف</string>
+    <string name="confirm_delete_trash" formatted="true">سيتم نقل %1$d ملف (%2$s) إلى سلة المهملات ويمكن استرجاعها.</string>
+    <string name="confirm_delete_perm" formatted="true">سيتم حذف %1$d ملف (%2$s) نهائياً ولا يمكن التراجع.</string>
+    <string name="open">فتح</string>
+    <string name="close">إغلاق</string>
+    <string name="done">تم</string>
+    <string name="settings">الإعدادات</string>
+    <string name="set_visual" formatted="true">حساسية التشابه البصري: %1$d</string>
+    <string name="set_visual_hint">قيمة أقل = صارم (نسخ شبه مطابقة)، أعلى = يلتقط صوراً أبعد تشابهاً.</string>
+    <string name="set_ai">الذكاء الاصطناعي الدلالي</string>
+    <string name="set_ai_hint">يكتشف الصور/المستندات المتشابهة في المحتوى حتى لو اختلفت البيانات (أبطأ قليلاً).</string>
+    <string name="set_ai_thr" formatted="true">عتبة تشابه الذكاء الاصطناعي: %1$d%%</string>
+    <string name="set_ai_thr_hint">كلما ارتفعت زادت الدقة وقلّت النتائج.</string>
+    <string name="set_text_thr" formatted="true">عتبة تشابه المستندات: %1$d%%</string>
+    <string name="set_size_tol" formatted="true">تفاوت الحجم المسموح: %1$.1f%%</string>
+    <string name="set_min_size" formatted="true">تجاهل الملفات الأصغر من: %1$d KB</string>
+    <string name="set_hidden">تضمين الملفات المخفية</string>
+    <string name="set_trash">استخدام سلة المهملات</string>
+    <string name="set_trash_hint">أندرويد 11+: الحذف يذهب للسلة ويمكن استرجاعه 30 يوماً.</string>
+    <string name="set_pergroup">مجلد منفصل لكل مجموعة</string>
+    <string name="set_pergroup_hint">عند النقل/النسخ/الرفع يُنشأ مجلد فرعي لكل مجموعة متشابهة.</string>
+    <string name="clear_cache">مسح ذاكرة البصمات المؤقتة</string>
+    <string name="busy_deleting">جارٍ الحذف…</string>
+    <string name="busy_moving">جارٍ النقل…</string>
+    <string name="busy_copying">جارٍ النسخ…</string>
+    <string name="busy_uploading">جارٍ الرفع إلى Google Drive…</string>
+    <string name="msg_cache_cleared">تم مسح الذاكرة المؤقتة</string>
+    <string name="msg_scan_failed" formatted="true">فشل الفحص: %1$s</string>
+    <string name="msg_deleted" formatted="true">تم حذف %1$d ملف</string>
+    <string name="msg_delete_failed" formatted="true">تعذر حذف %1$d ملف (فعّل الوصول لكل الملفات)</string>
+    <string name="msg_delete_cancelled">أُلغي الحذف</string>
+    <string name="msg_copied" formatted="true">تم نسخ %1$d ملف، وفشل %2$d</string>
+    <string name="msg_copied_now_delete" formatted="true">تم نسخ %1$d ملف، جارٍ حذف الأصول…</string>
+    <string name="msg_uploaded" formatted="true">تم رفع %1$d ملف إلى Drive، وفشل %2$d</string>
+    <string name="msg_drive_auth_failed" formatted="true">تعذر تفويض Google Drive %1$s</string>
+    <string name="drive_root_folder">ملفات متشابهة - كاشف المتشابهات</string>
+    <string name="drive_group_prefix">مجموعة</string>
+    <string name="reason_exact" formatted="false">ملفات متطابقة 100%</string>
+    <string name="reason_similar_image">صور متشابهة بصرياً</string>
+    <string name="reason_ai_image">صور متشابهة المحتوى (ذكاء اصطناعي)</string>
+    <string name="reason_similar_video">فيديوهات متشابهة</string>
+    <string name="reason_similar_audio">صوتيات متشابهة (العنوان + المدة)</string>
+    <string name="reason_similar_text">مستندات متشابهة النص</string>
+    <string name="reason_ai_text">مستندات متشابهة المعنى (ذكاء اصطناعي)</string>
+    <string name="reason_similar_size">أحجام متقاربة (احتمال أقل)</string>
+</resources>

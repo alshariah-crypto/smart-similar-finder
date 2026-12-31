@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Smart Similar Finder</string>
+    <string name="app_tagline">Find duplicate and similar files with high-accuracy AI, then delete, move or save them to Google Drive</string>
+    <string name="scan_all">Smart full scan</string>
+    <string name="choose_type">Or choose a scan type</string>
+    <string name="mode_images">Images</string>
+    <string name="mode_videos">Videos</string>
+    <string name="mode_docs">Documents</string>
+    <string name="mode_audio">Audio</string>
+    <string name="mode_other">Other (apps, archives…)</string>
+    <string name="mode_size">Similar sizes</string>
+    <string name="how_title">How it works</string>
+    <string name="how_body" formatted="false">• 100% exact match via SHA-256\n• Visual similarity for images and video (pHash + dHash + colors)\n• AI semantic similarity (MobileNet) even if size, crop or filter differ\n• Document similarity by text (MinHash/SimHash) and meaning (Universal Sentence Encoder)\n• Automatic suggestion of the best copy to keep (highest quality and sharpness)</string>
+    <string name="privacy_note">All analysis happens on your phone; no files are sent to any server. The internet is only used when you choose to upload to Google Drive.</string>
+    <string name="perm_media_title">Media access permission</string>
+    <string name="perm_media_body">We need permission to read photos, videos and audio in order to scan them.</string>
+    <string name="perm_grant">Grant permission</string>
+    <string name="perm_all_title">All files access (recommended)</string>
+    <string name="perm_all_body">To scan documents and other files (PDF, Word, …) and to delete directly without repeated confirmations.</string>
+    <string name="perm_enable">Enable</string>
+    <string name="cancel">Cancel</string>
+    <string name="files_found" formatted="true">%1$d files found</string>
+    <string name="scan_tip">The first scan is slower because it builds file fingerprints; later scans are very fast thanks to the cache.</string>
+    <string name="stage_listing">Collecting files…</string>
+    <string name="stage_exact_quick">Exact match: quick fingerprint</string>
+    <string name="stage_exact_full">Exact match: SHA-256 verification</string>
+    <string name="stage_images">Analyzing images (perceptual hash)</string>
+    <string name="stage_images_ai">Analyzing images with AI</string>
+    <string name="stage_videos">Analyzing video frames</string>
+    <string name="stage_audio">Analyzing audio</string>
+    <string name="stage_docs">Reading and analyzing documents</string>
+    <string name="stage_compare">Comparing and grouping results…</string>
+    <string name="results_title">Scan results</string>
+    <string name="results_summary" formatted="true">%1$d groups • %2$s can be saved</string>
+    <string name="smart_select">Smart select</string>
+    <string name="ai_used">✦ On-device AI was used in the analysis</string>
+    <string name="kind_all">All</string>
+    <string name="kind_images">Images</string>
+    <string name="kind_videos">Video</string>
+    <string name="kind_audio">Audio</string>
+    <string name="kind_docs">Docs</string>
+    <string name="kind_other">Other</string>
+    <string name="no_results">No similar files found 🎉</string>
+    <string name="no_results_hint">Try increasing the similarity sensitivity in Settings or scan another type.</string>
+    <string name="freed" formatted="true">%1$s freed</string>
+    <string name="group_info" formatted="true">%1$d files • save %2$s</string>
+    <string name="best_keep">★ Best — suggested to keep</string>
+    <string name="make_original">Make original</string>
+    <string name="select_dups">Select duplicates</string>
+    <string name="deselect">Deselect</string>
+    <string name="deselect_all">Clear all</string>
+    <string name="selected_info" formatted="true">%1$d selected • %2$s</string>
+    <string name="delete">Delete</string>
+    <string name="move">Move</string>
+    <string name="save_copy">Save copy</string>
+    <string name="drive">Drive</string>
+    <string name="drive_upload">Upload to Google Drive</string>
+    <string name="drive_upload_delete">Upload to Drive then delete from phone</string>
+    <string name="confirm_delete_title">Confirm delete</string>
+    <string name="confirm_delete_trash" formatted="true">%1$d files (%2$s) will be moved to the trash and can be restored.</string>
+    <string name="confirm_delete_perm" formatted="true">%1$d files (%2$s) will be permanently deleted. This cannot be undone.</string>
+    <string name="open">Open</string>
+    <string name="close">Close</string>
+    <string name="done">Done</string>
+    <string name="settings">Settings</string>
+    <string name="set_visual" formatted="true">Visual similarity sensitivity: %1$d</string>
+    <string name="set_visual_hint">Lower = strict (near-identical copies), higher = catches less similar images.</string>
+    <string name="set_ai">Semantic AI</string>
+    <string name="set_ai_hint">Finds images/documents with similar content even when the data differs (a bit slower).</string>
+    <string name="set_ai_thr" formatted="true">AI similarity threshold: %1$d%%</string>
+    <string name="set_ai_thr_hint">Higher means more precise and fewer results.</string>
+    <string name="set_text_thr" formatted="true">Document similarity threshold: %1$d%%</string>
+    <string name="set_size_tol" formatted="true">Allowed size tolerance: %1$.1f%%</string>
+    <string name="set_min_size" formatted="true">Ignore files smaller than: %1$d KB</string>
+    <string name="set_hidden">Include hidden files</string>
+    <string name="set_trash">Use trash</string>
+    <string name="set_trash_hint">Android 11+: deleted files go to the trash and can be restored for 30 days.</string>
+    <string name="set_pergroup">Separate folder per group</string>
+    <string name="set_pergroup_hint">When moving/copying/uploading, a subfolder is created for each similar group.</string>
+    <string name="clear_cache">Clear fingerprint cache</string>
+    <string name="busy_deleting">Deleting…</string>
+    <string name="busy_moving">Moving…</string>
+    <string name="busy_copying">Copying…</string>
+    <string name="busy_uploading">Uploading to Google Drive…</string>
+    <string name="msg_cache_cleared">Cache cleared</string>
+    <string name="msg_scan_failed" formatted="true">Scan failed: %1$s</string>
+    <string name="msg_deleted" formatted="true">%1$d files deleted</string>
+    <string name="msg_delete_failed" formatted="true">Could not delete %1$d files (enable all files access)</string>
+    <string name="msg_delete_cancelled">Delete cancelled</string>
+    <string name="msg_copied" formatted="true">%1$d files copied, %2$d failed</string>
+    <string name="msg_copied_now_delete" formatted="true">%1$d files copied, deleting originals…</string>
+    <string name="msg_uploaded" formatted="true">%1$d files uploaded to Drive, %2$d failed</string>
+    <string name="msg_drive_auth_failed" formatted="true">Google Drive authorization failed %1$s</string>
+    <string name="drive_root_folder">Similar files - Similar Finder</string>
+    <string name="drive_group_prefix">Group</string>
+    <string name="reason_exact" formatted="false">100% identical files</string>
+    <string name="reason_similar_image">Visually similar images</string>
+    <string name="reason_ai_image">Similar-content images (AI)</string>
+    <string name="reason_similar_video">Similar videos</string>
+    <string name="reason_similar_audio">Similar audio (title + duration)</string>
+    <string name="reason_similar_text">Similar-text documents</string>
+    <string name="reason_ai_text">Similar-meaning documents (AI)</string>
+    <string name="reason_similar_size">Close sizes (lower confidence)</string>
+</resources>
