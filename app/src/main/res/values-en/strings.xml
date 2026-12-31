@@ -106,4 +106,14 @@
     <string name="keep_oldest">Keep the oldest</string>
     <string name="keep_newest">Keep the newest</string>
     <string name="keep_largest">Keep the largest</string>
+    <string name="perm_bg_title">Allow background execution (recommended)</string>
+    <string name="perm_bg_body">Prevents Android from stopping scans when you leave the app or turn off the screen.</string>
+    <string name="perm_notif_title">Enable notifications</string>
+    <string name="perm_notif_body">Shows live scan progress in the background and notifies you when finished.</string>
+    <string name="run_in_bg">Continue in background</string>
+    <string name="scan_bg_hint">You can leave the app now — scanning will continue in the background and notify you when done.</string>
+    <string name="notif_channel_progress">Background scan progress</string>
+    <string name="notif_channel_done">Scan completed</string>
+    <string name="notif_scanning_title">Scanning for similar files…</string>
+    <string name="notif_done_title">Similar files scan complete</string>
 </resources>

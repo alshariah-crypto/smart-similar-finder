@@ -59,7 +59,17 @@ class MainActivity : ComponentActivity(), Host {
 
     // ---- Host ----
     override fun requestPermissions() {
-        permLauncher.launch(MainViewModel.requiredPermissions())
+        val list = MainViewModel.requiredPermissions().toMutableList()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            list.add(android.Manifest.permission.POST_NOTIFICATIONS)
+        }
+        permLauncher.launch(list.toTypedArray())
+    }
+
+    override fun requestNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            permLauncher.launch(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS))
+        }
     }
 
     override fun openAllFilesSettings() {
@@ -69,6 +79,20 @@ class MainActivity : ComponentActivity(), Host {
         } catch (_: Exception) {
             startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
         }
+    }
+
+    override fun openBatterySettings() {
+        try {
+            startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
+        } catch (_: Exception) {
+            try {
+                startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            } catch (_: Exception) { }
+        }
+    }
+
+    override fun moveToBackground() {
+        moveTaskToBack(true)
     }
 
     override fun launchSender(sender: IntentSender) {

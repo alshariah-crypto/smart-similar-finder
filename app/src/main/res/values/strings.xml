@@ -106,4 +106,14 @@
     <string name="keep_oldest">الاحتفاظ بالأقدم</string>
     <string name="keep_newest">الاحتفاظ بالأحدث</string>
     <string name="keep_largest">الاحتفاظ بالأكبر حجماً</string>
+    <string name="perm_bg_title">السماح بالعمل في الخلفية (موصى به)</string>
+    <string name="perm_bg_body">يمنع النظام من إيقاف الفحص عند الخروج من التطبيق أو إطفاء الشاشة حتى يكتمل البحث تلقائياً.</string>
+    <string name="perm_notif_title">تفعيل الإشعارات</string>
+    <string name="perm_notif_body">لعرض تقدّم الفحص في الخلفية وإشعارك فور اكتماله.</string>
+    <string name="run_in_bg">متابعة في الخلفية</string>
+    <string name="scan_bg_hint">يمكنك الخروج من التطبيق الآن — سيكتمل الفحص في الخلفية وسيصلك إشعار عند الانتهاء.</string>
+    <string name="notif_channel_progress">تقدّم الفحص في الخلفية</string>
+    <string name="notif_channel_done">اكتمال الفحص</string>
+    <string name="notif_scanning_title">جارٍ البحث عن الملفات المتشابهة…</string>
+    <string name="notif_done_title">اكتمل البحث عن الملفات المتشابهة</string>
 </resources>

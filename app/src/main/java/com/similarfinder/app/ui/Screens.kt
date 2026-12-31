@@ -163,7 +163,7 @@ fun AppRoot(vm: MainViewModel) {
         onDispose { view.keepScreenOn = false }
     }
     BackHandler(enabled = st.screen != Screen.HOME) {
-        if (st.screen == Screen.SCANNING) vm.cancelScan() else vm.backToHome()
+        if (st.screen == Screen.SCANNING) vm.host?.moveToBackground() else vm.backToHome()
     }
     Scaffold(snackbarHost = { SnackbarHost(snack) }, containerColor = MaterialTheme.colorScheme.background) { pad ->
         Box(Modifier.padding(pad).fillMaxSize()) {
@@ -221,6 +221,14 @@ private fun HomeScreen(st: com.similarfinder.app.UiState, vm: MainViewModel) {
             if (Build.VERSION.SDK_INT >= 30 && !st.allFilesOk) {
                 NoticeCard(stringResource(R.string.perm_all_title), stringResource(R.string.perm_all_body),
                     stringResource(R.string.perm_enable)) { vm.host?.openAllFilesSettings() }
+            }
+            if (!st.batteryUnrestricted) {
+                NoticeCard(stringResource(R.string.perm_bg_title), stringResource(R.string.perm_bg_body),
+                    stringResource(R.string.perm_enable)) { vm.host?.openBatterySettings() }
+            }
+            if (Build.VERSION.SDK_INT >= 33 && !st.notificationsOk) {
+                NoticeCard(stringResource(R.string.perm_notif_title), stringResource(R.string.perm_notif_body),
+                    stringResource(R.string.perm_grant)) { vm.host?.requestNotificationPermission() }
             }
 
             Text(stringResource(R.string.choose_type), fontWeight = FontWeight.Bold, fontSize = 16.sp)
@@ -296,8 +304,13 @@ private fun ScanningScreen(st: com.similarfinder.app.UiState, vm: MainViewModel)
         Spacer(Modifier.height(8.dp))
         Text(p.currentName, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = .6f))
         Spacer(Modifier.height(28.dp))
-        OutlinedButton(onClick = { vm.cancelScan() }) { Text(stringResource(R.string.cancel)) }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            FilledTonalButton(onClick = { vm.host?.moveToBackground() }) { Text(stringResource(R.string.run_in_bg)) }
+            OutlinedButton(onClick = { vm.cancelScan() }) { Text(stringResource(R.string.cancel)) }
+        }
         Spacer(Modifier.height(16.dp))
+        Text(stringResource(R.string.scan_bg_hint), fontSize = 12.sp, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.primary)
+        Spacer(Modifier.height(8.dp))
         Text(stringResource(R.string.scan_tip), fontSize = 12.sp, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurface.copy(alpha = .6f))
     }
 }
@@ -567,6 +580,9 @@ private fun SettingsDialog(st: com.similarfinder.app.UiState, vm: MainViewModel)
                 SwitchRow(stringResource(R.string.set_hidden), null, s.includeHidden) { vm.updateSettings(s.copy(includeHidden = it)) }
                 SwitchRow(stringResource(R.string.set_trash), stringResource(R.string.set_trash_hint), st.useTrash) { vm.setUseTrash(it) }
                 SwitchRow(stringResource(R.string.set_pergroup), stringResource(R.string.set_pergroup_hint), st.perGroupFolders) { vm.setPerGroup(it) }
+                if (!st.batteryUnrestricted) {
+                    OutlinedButton({ vm.host?.openBatterySettings() }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.perm_bg_title)) }
+                }
                 OutlinedButton({ vm.clearCache() }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.clear_cache)) }
             }
         },

@@ -47,20 +47,22 @@
 ## الأذونات
 * `READ_MEDIA_IMAGES/VIDEO/AUDIO` (أندرويد 13+) أو `READ_EXTERNAL_STORAGE`.
 * `MANAGE_EXTERNAL_STORAGE` (الوصول لكل الملفات): لفحص المستندات والملفات الأخرى، وللحذف المباشر. التطبيق يعمل بدونه للوسائط فقط (مع نوافذ تأكيد من النظام). ملاحظة: Google Play يقيّد هذا الإذن؛ للتثبيت اليدوي لا مشكلة.
+* `FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_DATA_SYNC` / `WAKE_LOCK` / `POST_NOTIFICATIONS` / `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`: لاستمرار الفحص في الخلفية عند الخروج من التطبيق أو إطفاء الشاشة مع إشعار بالتقدّم وإشعار عند الاكتمال.
 
 ## هيكل المشروع
 ```
 app/src/main/java/com/similarfinder/app/
  ├─ MainActivity.kt, MainViewModel.kt, SimilarApp.kt
- ├─ data/Models.kt            نماذج البيانات والإعدادات
- ├─ scan/FileLister.kt        جمع الملفات (MediaStore + مسح مباشر)
- ├─ scan/Hashing.kt           SHA‑256 + ذاكرة البصمات
- ├─ scan/ImageAnalyzer.kt     pHash/dHash/ألوان/وضوح + تحميل الصور والفيديو
- ├─ scan/TextAnalyzer.kt      استخراج النص + MinHash/SimHash
- ├─ scan/AiEngines.kt         MediaPipe (صور + نصوص)
- ├─ scan/ScanEngine.kt        المحرك: تطابق، تشابه، تجميع، اختيار الأفضل
- ├─ actions/FileActions.kt    حذف / نقل / نسخ + رفع Drive
- └─ ui/Screens.kt, Theme.kt   واجهة Compose (RTL)
+ ├─ data/Models.kt                 نماذج البيانات والإعدادات
+ ├─ scan/FileLister.kt             جمع الملفات (MediaStore + مسح مباشر)
+ ├─ scan/Hashing.kt                SHA‑256 + ذاكرة البصمات
+ ├─ scan/ImageAnalyzer.kt          pHash/dHash/ألوان/وضوح + تحميل الصور والفيديو
+ ├─ scan/TextAnalyzer.kt           استخراج النص + MinHash/SimHash
+ ├─ scan/AiEngines.kt              MediaPipe (صور + نصوص)
+ ├─ scan/ScanEngine.kt             المحرك: تطابق، تشابه، تجميع، اختيار الأفضل
+ ├─ scan/ScanForegroundService.kt  خدمة الفحص في الخلفية والإشعارات
+ ├─ actions/FileActions.kt         حذف / نقل / نسخ + رفع Drive
+ └─ ui/Screens.kt, Theme.kt        واجهة Compose (RTL)
 ```
 
 ## ضبط الدقة

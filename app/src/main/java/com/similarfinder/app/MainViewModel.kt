@@ -6,6 +6,7 @@ import android.content.IntentSender
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -18,13 +19,12 @@ import com.similarfinder.app.data.KeepRule
 import com.similarfinder.app.data.ScanMode
 import com.similarfinder.app.data.ScanProgress
 import com.similarfinder.app.data.ScanSettings
+import com.similarfinder.app.scan.BackgroundScanState
 import com.similarfinder.app.scan.FeatureCache
 import com.similarfinder.app.scan.FileLister
-import com.similarfinder.app.scan.ScanEngine
+import com.similarfinder.app.scan.ScanController
 import com.similarfinder.app.scan.ScanResult
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -51,6 +51,8 @@ data class UiState(
     val message: String? = null,
     val permissionsOk: Boolean = false,
     val allFilesOk: Boolean = false,
+    val notificationsOk: Boolean = true,
+    val batteryUnrestricted: Boolean = true,
     val showSettings: Boolean = false,
     val preview: FileItem? = null,
     val freedBytes: Long = 0
@@ -65,7 +67,10 @@ data class UiState(
 /** عمليات تحتاج واجهة النظام (نوافذ/أذونات) ينفذها النشاط. */
 interface Host {
     fun requestPermissions()
+    fun requestNotificationPermission()
     fun openAllFilesSettings()
+    fun openBatterySettings()
+    fun moveToBackground()
     fun launchSender(sender: IntentSender)
     fun pickFolder()
     fun authorizeDrive()
@@ -79,21 +84,81 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val state: StateFlow<UiState> = _state.asStateFlow()
 
     var host: Host? = null
-    private var scanJob: Job? = null
-    private var engine: ScanEngine? = null
+    private var appliedScanId: Long = -1L
 
     private var pendingFolderOp = FolderOp.MOVE
     private var pendingDriveDelete = false
     private var deleteQueue: List<FileItem> = emptyList()
     private var pendingIntentItems: List<FileItem> = emptyList()
 
-    init { refreshPermissions() }
+    init {
+        refreshPermissions()
+        observeBackgroundScan()
+    }
+
+    private fun observeBackgroundScan() {
+        viewModelScope.launch {
+            ScanController.state.collect { bg ->
+                when (bg) {
+                    is BackgroundScanState.Idle -> {
+                        if (_state.value.screen == Screen.SCANNING) {
+                            _state.update { it.copy(screen = Screen.HOME) }
+                        }
+                    }
+                    is BackgroundScanState.Running -> {
+                        _state.update {
+                            it.copy(screen = Screen.SCANNING, mode = bg.mode, progress = bg.progress)
+                        }
+                    }
+                    is BackgroundScanState.Finished -> {
+                        if (appliedScanId != bg.scanId) {
+                            appliedScanId = bg.scanId
+                            _state.update {
+                                it.copy(
+                                    screen = Screen.RESULTS,
+                                    mode = bg.mode,
+                                    result = bg.result,
+                                    groups = bg.result.groups,
+                                    selected = emptySet(),
+                                    kindFilter = null,
+                                    freedBytes = 0
+                                )
+                            }
+                        }
+                    }
+                    is BackgroundScanState.Failed -> {
+                        if (appliedScanId != bg.scanId) {
+                            appliedScanId = bg.scanId
+                            _state.update {
+                                it.copy(
+                                    screen = Screen.HOME,
+                                    message = ctx.getString(R.string.msg_scan_failed, bg.error)
+                                )
+                            }
+                            ScanController.resetToIdle()
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     // ---------------------------------------------------------------- أذونات
     fun refreshPermissions() {
         val perms = requiredPermissions()
         val ok = perms.all { ContextCompat.checkSelfPermission(ctx, it) == PackageManager.PERMISSION_GRANTED }
-        _state.update { it.copy(permissionsOk = ok, allFilesOk = FileLister.hasAllFilesAccess()) }
+        val notifOk = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        val pm = ctx.getSystemService(PowerManager::class.java)
+        val batteryOk = pm?.isIgnoringBatteryOptimizations(ctx.packageName) ?: true
+        _state.update {
+            it.copy(
+                permissionsOk = ok,
+                allFilesOk = FileLister.hasAllFilesAccess(),
+                notificationsOk = notifOk,
+                batteryUnrestricted = batteryOk
+            )
+        }
     }
 
     companion object {
@@ -135,24 +200,28 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // ---------------------------------------------------------------- الفحص
     fun startScan(mode: ScanMode) {
         if (!_state.value.permissionsOk) { host?.requestPermissions(); return }
-        scanJob?.cancel()
-        _state.update { it.copy(screen = Screen.SCANNING, mode = mode, progress = ScanProgress(ctx.getString(R.string.stage_listing)),
-            selected = emptySet(), kindFilter = null, freedBytes = 0) }
-        val eng = ScanEngine(ctx).also { engine = it }
-        scanJob = viewModelScope.launch {
-            try {
-                val r = eng.scan(mode, _state.value.settings) { p -> _state.update { s -> s.copy(progress = p) } }
-                _state.update { it.copy(screen = Screen.RESULTS, result = r, groups = r.groups) }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Throwable) {
-                _state.update { it.copy(screen = Screen.HOME, message = ctx.getString(R.string.msg_scan_failed, e.message ?: "")) }
-            }
+        _state.update {
+            it.copy(
+                screen = Screen.SCANNING,
+                mode = mode,
+                progress = ScanProgress(ctx.getString(R.string.stage_listing)),
+                selected = emptySet(),
+                kindFilter = null,
+                freedBytes = 0
+            )
         }
+        ScanController.start(ctx, mode, _state.value.settings)
     }
 
-    fun cancelScan() { scanJob?.cancel(); _state.update { it.copy(screen = Screen.HOME) } }
-    fun backToHome() = _state.update { it.copy(screen = Screen.HOME, selected = emptySet()) }
+    fun cancelScan() {
+        ScanController.cancel(ctx)
+        _state.update { it.copy(screen = Screen.HOME) }
+    }
+
+    fun backToHome() {
+        ScanController.resetToIdle()
+        _state.update { it.copy(screen = Screen.HOME, selected = emptySet()) }
+    }
 
     // ---------------------------------------------------------------- التحديد
     fun toggle(id: String) = _state.update { it.copy(selected = if (id in it.selected) it.selected - id else it.selected + id) }
@@ -314,5 +383,4 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    override fun onCleared() { scanJob?.cancel() }
 }
