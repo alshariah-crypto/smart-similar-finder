@@ -57,7 +57,15 @@ object FileActions {
                     intentItems.addAll(media)
                 }
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> {
-                    for (f in media) if (deleteFile(f)) deleted.add(f) else failed.add(f)
+                    for (f in media) {
+                        if (deleteFile(f)) {
+                            // إزالة السجل من MediaStore فوراً حتى لا تبقى مصغّرة فارغة في المعرض
+                            try { context.contentResolver.delete(f.uri, null, null) } catch (_: Throwable) { }
+                            deleted.add(f)
+                        } else {
+                            failed.add(f)
+                        }
+                    }
                 }
                 else -> {
                     for (f in media) {
@@ -112,17 +120,28 @@ object FileActions {
             for (item in items) {
                 onProgress(done, total, item.name)
                 var ok = false
+                var target: DocumentFile? = null
                 try {
                     if (dir != null) {
-                        val target = dir.createFile(item.mime.ifBlank { "application/octet-stream" }, uniqueName(dir, item.name))
+                        target = dir.createFile(item.mime.ifBlank { "application/octet-stream" }, uniqueName(dir, item.name))
                         if (target != null) {
+                            var written = -1L
                             Hashing.openInput(context, item)?.use { ins ->
-                                context.contentResolver.openOutputStream(target.uri)?.use { out -> ins.copyTo(out, 256 * 1024) }
+                                context.contentResolver.openOutputStream(target.uri)?.use { out ->
+                                    written = ins.copyTo(out, 256 * 1024)
+                                    out.flush()
+                                }
                             }
-                            ok = target.length() == item.size || target.length() > 0
+                            ok = if (item.size > 0L) written == item.size else written == 0L
+                            if (!ok) {
+                                // حذف النسخة الناقصة حتى لا يظن المستخدم أنها مكتملة
+                                try { target.delete() } catch (_: Throwable) { }
+                            }
                         }
                     }
-                } catch (_: Throwable) { }
+                } catch (_: Throwable) {
+                    try { target?.delete() } catch (_: Throwable) { }
+                }
                 if (ok) { copied.add(item); bytes += item.size } else failed.add(item)
                 done++
             }

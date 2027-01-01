@@ -49,7 +49,7 @@ class MainActivity : ComponentActivity(), Host {
 
     override fun onResume() {
         super.onResume()
-        vm.refreshPermissions()
+        vm.onAppResumed()
     }
 
     override fun onDestroy() {

@@ -21,9 +21,20 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Unit tests
         run: ./gradlew testDebugUnitTest
+      - name: Decode release keystore
+        if: ${{ secrets.KEYSTORE_BASE64 != '' }}
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          echo "$KEYSTORE_BASE64" | base64 --decode > "${{ runner.temp }}/release.jks"
+          echo "SIGNING_STORE_FILE=${{ runner.temp }}/release.jks" >> "$GITHUB_ENV"
       - name: Build debug APK
         run: ./gradlew assembleDebug
       - name: Build release APK
+        env:
+          SIGNING_STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: ./gradlew assembleRelease
       - name: Prepare release APK
         run: cp app/build/outputs/apk/release/app-release.apk SimilarFinder-release.apk
@@ -39,10 +50,15 @@ jobs:
         with:
           name: "كاشف المتشابهات الذكي ${{ github.ref_name }}"
           body: |
-            تطبيق **كاشف المتشابهات الذكي** للأندرويد (Kotlin + Jetpack Compose + ذكاء اصطناعي محلي MediaPipe).
+            ### الجديد في ${{ github.ref_name }}
+            - أيقونة ونظام **التحديث التلقائي** داخل التطبيق (فحص تلقائي ويدوي، شارة تنبيه، تحميل وتثبيت مباشر).
+            - توقيع Release ثابت لضمان تثبيت كل التحديثات المستقبلية فوق التطبيق بسلاسة دون حذفه.
+            - تشغيل النقل والنسخ والرفع إلى Google Drive في الخلفية عبر خدمة أمامية (Foreground Service) مع إشعار حيّ.
+            - إصلاح أمان النسخ والنقل (التحقق الدقيق من تطابق حجم البايتات المنسوخة قبل حذف الأصل).
+            - تحسين استقرار الذاكرة والأداء (إغلاق موارد الذكاء الاصطناعي دائماً، Worker Pool ثابت، إلغاء فوري، ومنع تضخّم المجموعات بالتسلسل).
+            - تنظيف تلقائي لذاكرة البصمات وتحديث فوري للمعرض بعد الحذف المباشر، ودعم تدوير EXIF على أندرويد 8.
 
             ### التثبيت
-            1. نزّل ملف **SimilarFinder-release.apk** أدناه.
-            2. افتحه على هاتف أندرويد واسمح بالتثبيت من هذا المصدر.
-            3. امنح إذن الوسائط وإذن **الوصول لكل الملفات** لفحص المستندات والحذف المباشر.
+            1. نزّل ملف **SimilarFinder-release.apk** أدناه وثبّته على هاتفك.
+            2. *(لمن ثبّت `v1.1.0` سابقاً: احذف النسخة القديمة مرة واحدة فقط بسبب الانتقال لمفتاح توقيع دائم، وبعدها ستعمل التحديثات التلقائية مباشرة داخل التطبيق).*
           files: SimilarFinder-release.apk

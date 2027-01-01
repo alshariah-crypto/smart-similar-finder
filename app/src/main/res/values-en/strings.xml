@@ -116,4 +116,20 @@
     <string name="notif_channel_done">Scan completed</string>
     <string name="notif_scanning_title">Scanning for similar files…</string>
     <string name="notif_done_title">Similar files scan complete</string>
+    <string name="notif_transfer_done">Transfer / upload completed</string>
+    <string name="update_check">Check for updates</string>
+    <string name="update_available_title" formatted="true">Update available (%1$s)</string>
+    <string name="update_available_body" formatted="true">Current: v%1$s  →  Latest: %2$s</string>
+    <string name="update_now">Update now</string>
+    <string name="update_install_now">Install update now</string>
+    <string name="update_later">Later</string>
+    <string name="update_size" formatted="true">Update size: %1$s</string>
+    <string name="update_downloading" formatted="true">Downloading update… %1$d%%</string>
+    <string name="set_auto_update">Auto-check for updates</string>
+    <string name="set_auto_update_hint">Checks GitHub for new releases and features on launch.</string>
+    <string name="app_version_label" formatted="true">Current version: v%1$s</string>
+    <string name="msg_up_to_date" formatted="true">You are on the latest version (v%1$s)</string>
+    <string name="msg_update_check_failed" formatted="true">Update check failed: %1$s</string>
+    <string name="msg_update_download_failed" formatted="true">Update download failed: %1$s</string>
+    <string name="msg_allow_install_unknown">Allow installing from this source, then return to complete installation automatically.</string>
 </resources>

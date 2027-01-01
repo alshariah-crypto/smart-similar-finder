@@ -10,8 +10,10 @@ import android.os.PowerManager
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.similarfinder.app.actions.DriveUploader
 import com.similarfinder.app.actions.FileActions
+import com.similarfinder.app.actions.TransferController
+import com.similarfinder.app.actions.TransferKind
+import com.similarfinder.app.actions.TransferState
 import com.similarfinder.app.data.DuplicateGroup
 import com.similarfinder.app.data.FileItem
 import com.similarfinder.app.data.FileKind
@@ -24,13 +26,18 @@ import com.similarfinder.app.scan.FeatureCache
 import com.similarfinder.app.scan.FileLister
 import com.similarfinder.app.scan.ScanController
 import com.similarfinder.app.scan.ScanResult
+import com.similarfinder.app.update.AppUpdater
+import com.similarfinder.app.update.UpdateInfo
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 
 enum class Screen { HOME, SCANNING, RESULTS }
 enum class FolderOp { MOVE, COPY }
@@ -46,13 +53,20 @@ data class UiState(
     val settings: ScanSettings = ScanSettings(),
     val useTrash: Boolean = true,
     val perGroupFolders: Boolean = true,
+    val autoCheckUpdates: Boolean = true,
     val busy: String? = null,
     val busyFraction: Float = -1f,
+    val transferRunning: Boolean = false,
     val message: String? = null,
     val permissionsOk: Boolean = false,
     val allFilesOk: Boolean = false,
     val notificationsOk: Boolean = true,
     val batteryUnrestricted: Boolean = true,
+    val checkingUpdate: Boolean = false,
+    val updateInfo: UpdateInfo? = null,
+    val showUpdateDialog: Boolean = false,
+    val updateDownloadFraction: Float = -1f,
+    val downloadedUpdateApk: File? = null,
     val showSettings: Boolean = false,
     val preview: FileItem? = null,
     val freedBytes: Long = 0
@@ -79,12 +93,21 @@ interface Host {
 class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val ctx get() = getApplication<Application>()
     private val prefs = ctx.getSharedPreferences("prefs", 0)
-    private val _state = MutableStateFlow(UiState(settings = loadSettings(), useTrash = prefs.getBoolean("trash", true),
-        perGroupFolders = prefs.getBoolean("pergroup", true)))
+    private val _state = MutableStateFlow(
+        UiState(
+            settings = loadSettings(),
+            useTrash = prefs.getBoolean("trash", true),
+            perGroupFolders = prefs.getBoolean("pergroup", true),
+            autoCheckUpdates = prefs.getBoolean("autoupdate", true)
+        )
+    )
     val state: StateFlow<UiState> = _state.asStateFlow()
 
     var host: Host? = null
     private var appliedScanId: Long = -1L
+    private var appliedTransferId: Long = -1L
+    private var updateDownloadJob: Job? = null
+    private var pendingInstallOnResume = false
 
     private var pendingFolderOp = FolderOp.MOVE
     private var pendingDriveDelete = false
@@ -94,6 +117,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     init {
         refreshPermissions()
         observeBackgroundScan()
+        observeBackgroundTransfer()
+        if (_state.value.autoCheckUpdates) {
+            checkForUpdates(manual = false)
+        }
     }
 
     private fun observeBackgroundScan() {
@@ -310,6 +337,54 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private fun observeBackgroundTransfer() {
+        viewModelScope.launch {
+            TransferController.state.collect { tr ->
+                when (tr) {
+                    is TransferState.Idle -> {
+                        if (_state.value.transferRunning) {
+                            _state.update { it.copy(busy = null, busyFraction = -1f, transferRunning = false) }
+                        }
+                    }
+                    is TransferState.Running -> {
+                        val frac = if (tr.total > 0) tr.done.toFloat() / tr.total else -1f
+                        _state.update {
+                            it.copy(
+                                busy = tr.label,
+                                busyFraction = frac,
+                                transferRunning = true,
+                                progress = it.progress.copy(currentName = tr.currentName)
+                            )
+                        }
+                    }
+                    is TransferState.Finished -> {
+                        if (appliedTransferId != tr.id) {
+                            appliedTransferId = tr.id
+                            val msg = when (tr.kind) {
+                                TransferKind.DRIVE_UPLOAD -> ctx.getString(R.string.msg_uploaded, tr.succeeded.size, tr.failedCount) +
+                                    if (tr.error.isNotEmpty() && tr.failedCount > 0) "\n${tr.error}" else ""
+                                TransferKind.MOVE -> if (tr.succeeded.isNotEmpty())
+                                    ctx.getString(R.string.msg_copied_now_delete, tr.succeeded.size)
+                                else ctx.getString(R.string.msg_copied, tr.succeeded.size, tr.failedCount)
+                                TransferKind.COPY -> ctx.getString(R.string.msg_copied, tr.succeeded.size, tr.failedCount)
+                            }
+                            _state.update { it.copy(busy = null, busyFraction = -1f, transferRunning = false, message = msg) }
+                            TransferController.resetToIdle()
+                            if (tr.deleteAfter && tr.succeeded.isNotEmpty()) {
+                                deleteItems(tr.succeeded)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fun cancelTransfer() {
+        TransferController.cancel(ctx)
+        _state.update { it.copy(busy = null, busyFraction = -1f, transferRunning = false) }
+    }
+
     // ---------------------------------------------------------------- نقل / نسخ إلى مجلد
     fun requestFolderOp(op: FolderOp) {
         if (_state.value.selected.isEmpty()) return
@@ -321,22 +396,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (uri == null) return
         val st = _state.value
         val pairs = st.groups.map { g -> g to g.items.filter { it.id in st.selected } }.filter { it.second.isNotEmpty() }
-        val op = pendingFolderOp
-        viewModelScope.launch {
-            _state.update { it.copy(busy = ctx.getString(if (op == FolderOp.MOVE) R.string.busy_moving else R.string.busy_copying)) }
-            val r = withContext(Dispatchers.IO) {
-                FileActions.copyToFolder(ctx, uri, pairs, st.perGroupFolders) { d, t, n ->
-                    _state.update { s -> s.copy(busyFraction = if (t == 0) -1f else d.toFloat() / t, progress = s.progress.copy(currentName = n)) }
-                }
-            }
-            _state.update { it.copy(busy = null, busyFraction = -1f) }
-            if (op == FolderOp.MOVE && r.copied.isNotEmpty()) {
-                _state.update { it.copy(message = ctx.getString(R.string.msg_copied_now_delete, r.copied.size)) }
-                deleteItems(r.copied)
-            } else {
-                _state.update { it.copy(message = ctx.getString(R.string.msg_copied, r.copied.size, r.failed.size)) }
-            }
-        }
+        if (pairs.isEmpty()) return
+        TransferController.startFolder(ctx, uri, pairs, st.perGroupFolders, move = pendingFolderOp == FolderOp.MOVE)
     }
 
     // ---------------------------------------------------------------- Google Drive
@@ -353,34 +414,112 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         val st = _state.value
         val pairs = st.groups.map { g -> g to g.items.filter { it.id in st.selected } }.filter { it.second.isNotEmpty() }
-        val total = pairs.sumOf { it.second.size }
-        val deleteAfter = pendingDriveDelete
-        viewModelScope.launch {
-            _state.update { it.copy(busy = ctx.getString(R.string.busy_uploading), busyFraction = 0f) }
-            val uploaded = ArrayList<FileItem>()
-            var failed = 0
-            var lastError = ""
-            withContext(Dispatchers.IO) {
-                try {
-                    val up = DriveUploader(ctx, token)
-                    val root = up.ensureFolder(ctx.getString(R.string.drive_root_folder))
-                    var done = 0
-                    for ((g, items) in pairs) {
-                        val sub = up.ensureFolder("%s %03d".format(ctx.getString(R.string.drive_group_prefix), g.id + 1), root)
-                        for (item in items) {
-                            _state.update { s -> s.copy(busyFraction = done.toFloat() / total, progress = s.progress.copy(currentName = item.name)) }
-                            try { up.upload(item, sub); uploaded.add(item) } catch (e: Throwable) { failed++; lastError = e.message ?: "" }
-                            done++
-                        }
-                    }
-                } catch (e: Throwable) {
-                    failed = total - uploaded.size; lastError = e.message ?: ""
-                }
-            }
-            _state.update { it.copy(busy = null, busyFraction = -1f,
-                message = ctx.getString(R.string.msg_uploaded, uploaded.size, failed) + if (lastError.isNotEmpty() && failed > 0) "\n$lastError" else "") }
-            if (deleteAfter && uploaded.isNotEmpty()) deleteItems(uploaded)
+        if (pairs.isEmpty()) return
+        TransferController.startDrive(ctx, token, pairs, pendingDriveDelete)
+    }
+
+    // ---------------------------------------------------------------- التحديث التلقائي
+    fun setAutoCheckUpdates(v: Boolean) {
+        prefs.edit().putBoolean("autoupdate", v).apply()
+        _state.update { it.copy(autoCheckUpdates = v) }
+    }
+
+    fun showUpdateDialog(v: Boolean) = _state.update { it.copy(showUpdateDialog = v) }
+
+    fun onUpdateIconClick() {
+        if (_state.value.updateInfo != null) {
+            _state.update { it.copy(showUpdateDialog = true) }
+        } else {
+            checkForUpdates(manual = true)
         }
     }
 
+    fun checkForUpdates(manual: Boolean) {
+        if (_state.value.checkingUpdate) return
+        viewModelScope.launch {
+            _state.update { it.copy(checkingUpdate = true) }
+            try {
+                val info = withContext(Dispatchers.IO) { AppUpdater.checkLatest(BuildConfig.VERSION_NAME) }
+                if (info != null) {
+                    _state.update {
+                        it.copy(
+                            checkingUpdate = false,
+                            updateInfo = info,
+                            showUpdateDialog = manual || it.showUpdateDialog
+                        )
+                    }
+                } else {
+                    _state.update {
+                        it.copy(
+                            checkingUpdate = false,
+                            updateInfo = null,
+                            message = if (manual) ctx.getString(R.string.msg_up_to_date, BuildConfig.VERSION_NAME) else it.message
+                        )
+                    }
+                }
+            } catch (e: Throwable) {
+                _state.update {
+                    it.copy(
+                        checkingUpdate = false,
+                        message = if (manual) ctx.getString(R.string.msg_update_check_failed, e.message ?: "") else it.message
+                    )
+                }
+            }
+        }
+    }
+
+    fun startUpdateDownload() {
+        val info = _state.value.updateInfo ?: return
+        val existing = _state.value.downloadedUpdateApk
+        if (existing != null && existing.exists()) {
+            installDownloadedUpdate(existing)
+            return
+        }
+        if (updateDownloadJob?.isActive == true) return
+        updateDownloadJob = viewModelScope.launch {
+            _state.update { it.copy(updateDownloadFraction = 0f) }
+            try {
+                val apk = withContext(Dispatchers.IO) {
+                    AppUpdater.downloadApk(ctx, info) { done, total ->
+                        val f = if (total > 0L) (done.toFloat() / total).coerceIn(0f, 1f) else 0f
+                        _state.update { it.copy(updateDownloadFraction = f) }
+                    }
+                }
+                _state.update { it.copy(updateDownloadFraction = -1f, downloadedUpdateApk = apk) }
+                installDownloadedUpdate(apk)
+            } catch (_: CancellationException) {
+                _state.update { it.copy(updateDownloadFraction = -1f) }
+            } catch (e: Throwable) {
+                _state.update {
+                    it.copy(
+                        updateDownloadFraction = -1f,
+                        message = ctx.getString(R.string.msg_update_download_failed, e.message ?: "")
+                    )
+                }
+            }
+        }
+    }
+
+    fun cancelUpdateDownload() {
+        updateDownloadJob?.cancel()
+        _state.update { it.copy(updateDownloadFraction = -1f) }
+    }
+
+    private fun installDownloadedUpdate(apk: File) {
+        val started = AppUpdater.installApk(ctx, apk)
+        if (!started) {
+            pendingInstallOnResume = true
+            _state.update { it.copy(message = ctx.getString(R.string.msg_allow_install_unknown)) }
+        } else {
+            pendingInstallOnResume = false
+        }
+    }
+
+    fun onAppResumed() {
+        refreshPermissions()
+        val apk = _state.value.downloadedUpdateApk
+        if (pendingInstallOnResume && apk != null && apk.exists() && ctx.packageManager.canRequestPackageInstalls()) {
+            installDownloadedUpdate(apk)
+        }
+    }
 }

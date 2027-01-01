@@ -70,8 +70,17 @@ object TextAnalyzer {
         raw?.let { if (e in setOf("html", "htm", "xml")) stripTags(it) else it }?.take(maxChars)
     } catch (_: Throwable) { null }
 
+    private val pdfLock = Any()
+
     private fun extractPdf(context: Context, item: FileItem): String? {
-        if (!pdfInit) { PDFBoxResourceLoader.init(context.applicationContext); pdfInit = true }
+        if (!pdfInit) {
+            synchronized(pdfLock) {
+                if (!pdfInit) {
+                    PDFBoxResourceLoader.init(context.applicationContext)
+                    pdfInit = true
+                }
+            }
+        }
         if (item.size > 80L * 1024 * 1024) return null
         return Hashing.openInput(context, item)?.use { ins ->
             PDDocument.load(ins).use { doc ->

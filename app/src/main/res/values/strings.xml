@@ -116,4 +116,20 @@
     <string name="notif_channel_done">اكتمال الفحص</string>
     <string name="notif_scanning_title">جارٍ البحث عن الملفات المتشابهة…</string>
     <string name="notif_done_title">اكتمل البحث عن الملفات المتشابهة</string>
+    <string name="notif_transfer_done">اكتملت عملية النقل/الرفع</string>
+    <string name="update_check">التحقق من التحديثات</string>
+    <string name="update_available_title" formatted="true">يتوفر تحديث جديد (%1$s)</string>
+    <string name="update_available_body" formatted="true">الإصدار الحالي: v%1$s  ←  الإصدار الجديد: %2$s</string>
+    <string name="update_now">تحديث الآن</string>
+    <string name="update_install_now">تثبيت التحديث الآن</string>
+    <string name="update_later">لاحقاً</string>
+    <string name="update_size" formatted="true">حجم التحديث: %1$s</string>
+    <string name="update_downloading" formatted="true">جارٍ تنزيل التحديث… %1$d%%</string>
+    <string name="set_auto_update">التحقق التلقائي من التحديثات</string>
+    <string name="set_auto_update_hint">يفحص وجود إصدار جديد أو مميزات مضافة عند فتح التطبيق.</string>
+    <string name="app_version_label" formatted="true">الإصدار الحالي: v%1$s</string>
+    <string name="msg_up_to_date" formatted="true">التطبيق محدّث لآخر إصدار (v%1$s)</string>
+    <string name="msg_update_check_failed" formatted="true">تعذر التحقق من التحديثات: %1$s</string>
+    <string name="msg_update_download_failed" formatted="true">فشل تنزيل التحديث: %1$s</string>
+    <string name="msg_allow_install_unknown">اسمح بالتثبيت من هذا المصدر ثم ارجع للتطبيق ليكتمل التثبيت تلقائياً.</string>
 </resources>

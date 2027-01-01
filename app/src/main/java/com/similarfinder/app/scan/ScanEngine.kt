@@ -15,8 +15,6 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.util.Random
 import java.util.concurrent.ConcurrentHashMap
@@ -34,12 +32,74 @@ data class ScanResult(
 )
 
 /** رابط بين عنصرين مشابهين (فهارس داخل قائمة الممثلين). */
-private class Edge(val a: Int, val b: Int, val sim: Int, val aiOnly: Boolean)
+internal class Edge(val a: Int, val b: Int, val sim: Int, val aiOnly: Boolean)
 
-private class UnionFind(n: Int) {
-    private val p = IntArray(n) { it }
-    fun find(x: Int): Int { var r = x; while (p[r] != r) { p[r] = p[p[r]]; r = p[r] }; return r }
-    fun union(a: Int, b: Int) { p[find(a)] = find(b) }
+internal data class RawCluster(val indices: List<Int>, val minSim: Int, val allAi: Boolean)
+
+/**
+ * تجميع محكم يمنع تأثير السلسلة (Chaining): لا ينضم عنصر لمجموعة إلا إذا كان متشابهاً
+ * مباشرةً مع العناصر القائمة فيها (كلها للمجموعات الصغيرة، أو >= 60% للكبرى)، مع سقف منطقي.
+ */
+internal object Clustering {
+    const val MAX_CLUSTER_SIZE = 50
+
+    fun group(nodeCount: Int, edges: Collection<Edge>, maxSize: Int = MAX_CLUSTER_SIZE): List<RawCluster> {
+        if (edges.isEmpty() || nodeCount <= 1) return emptyList()
+        val sorted = edges.sortedByDescending { it.sim }
+        val adj = HashMap<Int, HashMap<Int, Edge>>()
+        for (e in sorted) {
+            adj.getOrPut(e.a) { HashMap() }[e.b] = e
+            adj.getOrPut(e.b) { HashMap() }[e.a] = e
+        }
+        val assigned = BooleanArray(nodeCount)
+        val result = ArrayList<RawCluster>()
+
+        for (seed in sorted) {
+            if (assigned[seed.a] || assigned[seed.b]) continue
+            val members = ArrayList<Int>().apply { add(seed.a); add(seed.b) }
+            assigned[seed.a] = true
+            assigned[seed.b] = true
+            var minSim = seed.sim
+            var allAi = seed.aiOnly
+
+            // مرشحون: الجيران المباشرون لنواة المجموعة مرتبون حسب أعلى تشابه
+            val candidates = LinkedHashMap<Int, Int>()
+            for (u in members) {
+                adj[u]?.forEach { (v, e) ->
+                    if (!assigned[v]) {
+                        val prev = candidates[v]
+                        if (prev == null || e.sim > prev) candidates[v] = e.sim
+                    }
+                }
+            }
+            val orderedCands = candidates.entries.sortedByDescending { it.value }.map { it.key }
+            for (cand in orderedCands) {
+                if (members.size >= maxSize) break
+                if (assigned[cand]) continue
+                val nbrs = adj[cand] ?: continue
+                var links = 0
+                var candMin = 100
+                var candAllAi = true
+                for (m in members) {
+                    val e = nbrs[m]
+                    if (e != null) {
+                        links++
+                        candMin = min(candMin, e.sim)
+                        candAllAi = candAllAi && e.aiOnly
+                    }
+                }
+                val required = if (members.size <= 3) members.size else ((members.size * 6 + 9) / 10)
+                if (links >= required) {
+                    members.add(cand)
+                    assigned[cand] = true
+                    minSim = min(minSim, candMin)
+                    allAi = allAi && candAllAi
+                }
+            }
+            result.add(RawCluster(members.sorted(), minSim, allAi))
+        }
+        return result
+    }
 }
 
 private class Cluster(val reps: List<FileItem>, val reason: MatchReason, val sim: Int)
@@ -60,71 +120,77 @@ class ScanEngine(private val context: Context) {
         settings: ScanSettings,
         onProgress: (ScanProgress) -> Unit
     ): ScanResult = withContext(Dispatchers.Default) {
-        val t0 = System.currentTimeMillis()
-        onProgress(ScanProgress(s(R.string.stage_listing)))
-        val all = FileLister.listAll(context, settings) { n -> onProgress(ScanProgress(s(R.string.stage_listing), n, 0)) }
-            .filter { it.kind in mode.kinds }
-        ensureActive()
+        try {
+            val t0 = System.currentTimeMillis()
+            onProgress(ScanProgress(s(R.string.stage_listing)))
+            val allListed = FileLister.listAll(context, settings) { n -> onProgress(ScanProgress(s(R.string.stage_listing), n, 0)) }
+            val all = allListed.filter { it.kind in mode.kinds }
+            ensureActive()
 
-        val groups = ArrayList<DuplicateGroup>()
-        var gid = 0
-        val sharp = ConcurrentHashMap<String, Float>()
-        val dims = ConcurrentHashMap<String, Pair<Int, Int>>()
+            val groups = ArrayList<DuplicateGroup>()
+            var gid = 0
+            val sharp = ConcurrentHashMap<String, Float>()
+            val dims = ConcurrentHashMap<String, Pair<Int, Int>>()
 
-        if (mode == ScanMode.SIZE) {
-            groups += sizeGroups(all, settings, gid).also { gid += it.size }
-            return@withContext finish(groups, all.size, false, false, t0, sharp, dims)
-        }
+            if (mode == ScanMode.SIZE) {
+                groups += sizeGroups(all, settings, gid).also { gid += it.size }
+                return@withContext finish(groups, all.size, false, false, t0)
+            }
 
-        // ---- تطابق تام ----
-        val exactGroups = findExact(all, onProgress)
-        val exactMembers = HashMap<String, List<FileItem>>()   // rep.id -> أعضاء المجموعة التامة
-        val inExact = HashSet<String>()
-        for (g in exactGroups) {
-            exactMembers[g.first().id] = g
-            g.forEach { inExact.add(it.id) }
-        }
-        val reps = all.filter { !inExact.contains(it.id) || exactMembers.containsKey(it.id) }
-        ensureActive()
+            // ---- تطابق تام ----
+            val exactGroups = findExact(all, onProgress)
+            val exactMembers = HashMap<String, List<FileItem>>()   // rep.id -> أعضاء المجموعة التامة
+            val inExact = HashSet<String>()
+            for (g in exactGroups) {
+                exactMembers[g.first().id] = g
+                g.forEach { inExact.add(it.id) }
+            }
+            val reps = all.filter { !inExact.contains(it.id) || exactMembers.containsKey(it.id) }
+            ensureActive()
 
-        val clusters = ArrayList<Cluster>()
-        var aiImg = false
-        var aiTxt = false
+            val clusters = ArrayList<Cluster>()
+            var aiImg = false
+            var aiTxt = false
 
-        val imgReps = reps.filter { it.kind == FileKind.IMAGE }
-        if (imgReps.size > 1) {
-            val (cl, used) = imageClusters(imgReps, settings, onProgress, sharp, dims)
-            clusters += cl; aiImg = used
-        }
-        val vidReps = reps.filter { it.kind == FileKind.VIDEO }
-        if (vidReps.size > 1) clusters += videoClusters(vidReps, settings, onProgress)
-        val audReps = reps.filter { it.kind == FileKind.AUDIO }
-        if (audReps.size > 1) clusters += audioClusters(audReps, onProgress)
-        val docReps = reps.filter { it.kind == FileKind.DOCUMENT }
-        if (docReps.size > 1) {
-            val (cl, used) = documentClusters(docReps, settings, onProgress)
-            clusters += cl; aiTxt = used
-        }
+            val imgReps = reps.filter { it.kind == FileKind.IMAGE }
+            if (imgReps.size > 1) {
+                val (cl, used) = imageClusters(imgReps, settings, onProgress, sharp, dims)
+                clusters += cl; aiImg = used
+            }
+            val vidReps = reps.filter { it.kind == FileKind.VIDEO }
+            if (vidReps.size > 1) clusters += videoClusters(vidReps, settings, onProgress)
+            val audReps = reps.filter { it.kind == FileKind.AUDIO }
+            if (audReps.size > 1) clusters += audioClusters(audReps, onProgress)
+            val docReps = reps.filter { it.kind == FileKind.DOCUMENT }
+            if (docReps.size > 1) {
+                val (cl, used) = documentClusters(docReps, settings, onProgress)
+                clusters += cl; aiTxt = used
+            }
 
-        onProgress(ScanProgress(s(R.string.stage_compare)))
-        val used = HashSet<String>()
-        for (c in clusters) {
-            val members = c.reps.flatMap { exactMembers[it.id] ?: listOf(it) }
-            members.forEach { used.add(it.id) }
-            groups += makeGroup(gid++, c.reps.first().kind, c.reason, c.sim, members, sharp, dims)
+            onProgress(ScanProgress(s(R.string.stage_compare)))
+            val used = HashSet<String>()
+            for (c in clusters) {
+                val members = c.reps.flatMap { exactMembers[it.id] ?: listOf(it) }
+                members.forEach { used.add(it.id) }
+                groups += makeGroup(gid++, c.reps.first().kind, c.reason, c.sim, members, sharp, dims)
+            }
+            for (g in exactGroups) {
+                if (g.any { used.contains(it.id) }) continue
+                groups += makeGroup(gid++, g.first().kind, MatchReason.EXACT, 100, g, sharp, dims)
+            }
+            if (mode == ScanMode.ALL && allListed.isNotEmpty()) {
+                try { cache.pruneStale(allListed.mapTo(HashSet(allListed.size)) { it.cacheKey }) } catch (_: Throwable) { }
+            }
+            finish(groups, all.size, aiImg, aiTxt, t0)
+        } finally {
+            ai.close()
+            try { cache.close() } catch (_: Throwable) { }
         }
-        for (g in exactGroups) {
-            if (g.any { used.contains(it.id) }) continue
-            groups += makeGroup(gid++, g.first().kind, MatchReason.EXACT, 100, g, sharp, dims)
-        }
-        finish(groups, all.size, aiImg, aiTxt, t0, sharp, dims)
     }
 
     private fun finish(
-        groups: List<DuplicateGroup>, n: Int, ai1: Boolean, ai2: Boolean, t0: Long,
-        sharp: Map<String, Float>, dims: Map<String, Pair<Int, Int>>
+        groups: List<DuplicateGroup>, n: Int, ai1: Boolean, ai2: Boolean, t0: Long
     ): ScanResult {
-        ai.close()
         val sorted = groups.sortedWith(
             compareByDescending<DuplicateGroup> { it.reclaimable }.thenByDescending { it.similarity }
         )
@@ -132,9 +198,21 @@ class ScanEngine(private val context: Context) {
     }
 
     // ------------------------------------------------------------------ أدوات عامة
+    /** مسبح عمال ثابت العدد (par coroutines فقط مهما كبر عدد الملفات لتفادي استهلاك الذاكرة). */
     private suspend fun <T> parallel(items: List<T>, par: Int = 4, block: suspend (T) -> Unit) = coroutineScope {
-        val sem = Semaphore(par)
-        items.map { async(Dispatchers.IO) { sem.withPermit { block(it) } } }.awaitAll()
+        if (items.isEmpty()) return@coroutineScope
+        val cursor = AtomicInteger(0)
+        val workers = min(par, items.size)
+        (0 until workers).map {
+            async(Dispatchers.IO) {
+                while (true) {
+                    val i = cursor.getAndIncrement()
+                    if (i >= items.size) break
+                    ensureActive()
+                    block(items[i])
+                }
+            }
+        }.awaitAll()
     }
 
     private class Counter(val stage: String, val total: Int, val cb: (ScanProgress) -> Unit) {
@@ -256,13 +334,17 @@ class ScanEngine(private val context: Context) {
                 if (c >= thr) edges[key(a, b)] = Edge(a, b, (c * 100).toInt().coerceAtMost(99), true)
             }
             if (idx.size <= 1500) {
-                for (x in idx.indices) for (y in x + 1 until idx.size) consider(idx[x], idx[y])
+                for (x in idx.indices) {
+                    if (x % 64 == 0) currentCoroutineContext().ensureActive()
+                    for (y in x + 1 until idx.size) consider(idx[x], idx[y])
+                }
             } else {
                 val dim = embs[idx[0]]!!.size
                 val tables = 16; val bits = 12
                 val rnd = Random(42)
                 val planes = Array(tables * bits) { FloatArray(dim) { rnd.nextGaussian().toFloat() } }
                 for (t in 0 until tables) {
+                    currentCoroutineContext().ensureActive()
                     val buckets = HashMap<Int, MutableList<Int>>()
                     for (i in idx) {
                         var h = 0
@@ -317,6 +399,7 @@ class ScanEngine(private val context: Context) {
         val order = (0 until n).filter { feats[it] != null }.sortedBy { feats[it]!![0] }
         val edges = ArrayList<Edge>()
         for (x in order.indices) {
+            if (x % 64 == 0) currentCoroutineContext().ensureActive()
             val i = order[x]; val fi = feats[i]!!
             for (y in x + 1 until order.size) {
                 val j = order[y]; val fj = feats[j]!!
@@ -417,8 +500,8 @@ class ScanEngine(private val context: Context) {
         val n = reps.size
         val idx = (0 until n).filter { feats[it] != null }.sortedBy { feats[it]!!.length }
         val edges = ArrayList<Edge>()
-        val seen = HashSet<Long>()
         for (x in idx.indices) {
+            if (x % 64 == 0) currentCoroutineContext().ensureActive()
             val i = idx[x]; val fi = feats[i]!!
             for (y in x + 1 until idx.size) {
                 val j = idx[y]; val fj = feats[j]!!
@@ -426,7 +509,7 @@ class ScanEngine(private val context: Context) {
                 if (java.lang.Long.bitCount(fi.simhash xor fj.simhash) <= 26) {
                     val jac = fi.jaccard(fj)
                     if (jac >= st.textThreshold) {
-                        edges.add(Edge(i, j, (jac * 100).toInt().coerceAtMost(100), false)); seen.add(i.toLong() * n + j)
+                        edges.add(Edge(i, j, (jac * 100).toInt().coerceAtMost(100), false))
                         continue
                     }
                 }
@@ -472,22 +555,8 @@ class ScanEngine(private val context: Context) {
     // ------------------------------------------------------------------ تجميع
     private fun clustersFromEdges(
         reps: List<FileItem>, edges: Collection<Edge>, reason: MatchReason, aiReason: MatchReason
-    ): List<Cluster> {
-        if (edges.isEmpty()) return emptyList()
-        val uf = UnionFind(reps.size)
-        edges.forEach { uf.union(it.a, it.b) }
-        val minSim = HashMap<Int, Int>()
-        val allAi = HashMap<Int, Boolean>()
-        val members = HashMap<Int, LinkedHashSet<Int>>()
-        for (e in edges) {
-            val r = uf.find(e.a)
-            minSim[r] = min(minSim[r] ?: 100, e.sim)
-            allAi[r] = (allAi[r] ?: true) && e.aiOnly
-            members.getOrPut(r) { LinkedHashSet() }.apply { add(e.a); add(e.b) }
-        }
-        return members.map { (r, set) ->
-            Cluster(set.sorted().map { reps[it] }, if (allAi[r] == true) aiReason else reason, minSim[r] ?: 0)
-        }
+    ): List<Cluster> = Clustering.group(reps.size, edges).map { c ->
+        Cluster(c.indices.map { reps[it] }, if (c.allAi) aiReason else reason, c.minSim)
     }
 
     // ------------------------------------------------------------------ اختيار الأفضل

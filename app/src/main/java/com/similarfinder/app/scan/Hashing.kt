@@ -40,6 +40,33 @@ class FeatureCache(context: Context) :
     fun clear() {
         writableDatabase.execSQL("DELETE FROM c")
     }
+
+    /** يحذف البصمات القديمة لملفات لم تعد موجودة على الجهاز. */
+    @Synchronized
+    fun pruneStale(activeCacheKeys: Set<String>) {
+        if (activeCacheKeys.isEmpty()) return
+        val db = writableDatabase
+        val toDelete = ArrayList<String>()
+        db.rawQuery("SELECT k FROM c", null).use { cur ->
+            while (cur.moveToNext()) {
+                val k = cur.getString(0) ?: continue
+                val fileKey = k.substringAfter(':', "")
+                if (fileKey.isNotEmpty() && fileKey !in activeCacheKeys) {
+                    toDelete.add(k)
+                }
+            }
+        }
+        if (toDelete.isEmpty()) return
+        db.beginTransaction()
+        try {
+            for (k in toDelete) {
+                db.delete("c", "k=?", arrayOf(k))
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
 }
 
 object Hashing {

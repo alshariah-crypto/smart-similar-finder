@@ -47,23 +47,26 @@
 ## الأذونات
 * `READ_MEDIA_IMAGES/VIDEO/AUDIO` (أندرويد 13+) أو `READ_EXTERNAL_STORAGE`.
 * `MANAGE_EXTERNAL_STORAGE` (الوصول لكل الملفات): لفحص المستندات والملفات الأخرى، وللحذف المباشر. التطبيق يعمل بدونه للوسائط فقط (مع نوافذ تأكيد من النظام). ملاحظة: Google Play يقيّد هذا الإذن؛ للتثبيت اليدوي لا مشكلة.
-* `FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_DATA_SYNC` / `WAKE_LOCK` / `POST_NOTIFICATIONS` / `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`: لاستمرار الفحص في الخلفية عند الخروج من التطبيق أو إطفاء الشاشة مع إشعار بالتقدّم وإشعار عند الاكتمال.
+* `FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_DATA_SYNC` / `WAKE_LOCK` / `POST_NOTIFICATIONS` / `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`: لاستمرار الفحص والنقل والرفع إلى Google Drive في الخلفية عند الخروج من التطبيق أو إطفاء الشاشة مع إشعار حيّ بالتقدّم وإشعار عند الاكتمال.
+* `REQUEST_INSTALL_PACKAGES`: لتثبيت تحديثات التطبيق التلقائية مباشرة من داخل التطبيق.
 
 ## هيكل المشروع
 ```
 app/src/main/java/com/similarfinder/app/
  ├─ MainActivity.kt, MainViewModel.kt, SimilarApp.kt
- ├─ data/Models.kt                 نماذج البيانات والإعدادات
- ├─ scan/FileLister.kt             جمع الملفات (MediaStore + مسح مباشر)
- ├─ scan/Hashing.kt                SHA‑256 + ذاكرة البصمات
- ├─ scan/ImageAnalyzer.kt          pHash/dHash/ألوان/وضوح + تحميل الصور والفيديو
- ├─ scan/TextAnalyzer.kt           استخراج النص + MinHash/SimHash
- ├─ scan/AiEngines.kt              MediaPipe (صور + نصوص)
- ├─ scan/ScanEngine.kt             المحرك: تطابق، تشابه، تجميع، اختيار الأفضل
- ├─ scan/ScanForegroundService.kt  خدمة الفحص في الخلفية والإشعارات
- ├─ actions/FileActions.kt         حذف / نقل / نسخ + رفع Drive
- └─ ui/Screens.kt, Theme.kt        واجهة Compose (RTL)
+ ├─ data/Models.kt                    نماذج البيانات والإعدادات
+ ├─ scan/FileLister.kt                جمع الملفات (MediaStore + مسح مباشر)
+ ├─ scan/Hashing.kt                   SHA‑256 + ذاكرة البصمات مع التنظيف التلقائي
+ ├─ scan/ImageAnalyzer.kt             pHash/dHash/ألوان/وضوح + تحميل الصور والفيديو + EXIF
+ ├─ scan/TextAnalyzer.kt              استخراج النص + MinHash/SimHash
+ ├─ scan/AiEngines.kt                 MediaPipe (صور + نصوص)
+ ├─ scan/ScanEngine.kt                المحرك: تطابق، تشابه، تجميع غير متسلسل، اختيار الأفضل
+ ├─ scan/ScanForegroundService.kt     خدمة الفحص في الخلفية والإشعارات
+ ├─ actions/FileActions.kt            حذف + مزامنة المعرض / نسخ ونقل آمن / رفع Drive
+ ├─ actions/TransferForegroundService.kt خدمة النقل والنسخ والرفع في الخلفية
+ ├─ update/AppUpdater.kt              التحقق التلقائي من التحديثات وتنزيلها وتثبيتها
+ └─ ui/Screens.kt, Theme.kt           واجهة Compose (RTL)
 ```
 
 ## ضبط الدقة
-من الإعدادات: حساسية التشابه البصري، عتبة الذكاء الاصطناعي (الافتراضي 92%)، عتبة المستندات، تفاوت الحجم، والحد الأدنى لحجم الملف.
+من الإعدادات: حساسية التشابه البصري، عتبة الذكاء الاصطناعي (الافتراضي 92%)، عتبة المستندات، تفاوت الحجم، الحد الأدنى لحجم الملف، وتفعيل/إيقاف التحقق التلقائي من التحديثات.

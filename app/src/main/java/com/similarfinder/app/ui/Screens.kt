@@ -50,6 +50,7 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -174,8 +175,16 @@ fun AppRoot(vm: MainViewModel) {
             }
         }
     }
-    if (st.busy != null) BusyDialog(st.busy!!, st.busyFraction, st.progress.currentName)
+    if (st.busy != null) BusyDialog(
+        text = st.busy!!,
+        fraction = st.busyFraction,
+        name = st.progress.currentName,
+        canBackground = st.transferRunning,
+        onBackground = { vm.host?.moveToBackground() },
+        onCancel = { vm.cancelTransfer() }
+    )
     if (st.showSettings) SettingsDialog(st, vm)
+    if (st.showUpdateDialog && st.updateInfo != null) UpdateDialog(st, vm)
     st.preview?.let { PreviewDialog(it) { vm.preview(null) } }
 }
 
@@ -189,8 +198,36 @@ private fun HomeScreen(st: com.similarfinder.app.UiState, vm: MainViewModel) {
                 .background(Brush.verticalGradient(listOf(OrangeDark, Orange)))
                 .statusBarsPadding().padding(20.dp)
         ) {
-            IconButton({ vm.showSettings(true) }, Modifier.align(Alignment.TopEnd)) {
-                Icon(Icons.Rounded.Settings, null, tint = Color.White)
+            Row(Modifier.align(Alignment.TopEnd), verticalAlignment = Alignment.CenterVertically) {
+                IconButton({ vm.onUpdateIconClick() }) {
+                    Box(contentAlignment = Alignment.Center) {
+                        if (st.checkingUpdate) {
+                            CircularProgressIndicator(
+                                color = Color.White,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        } else {
+                            Icon(
+                                Icons.Rounded.SystemUpdate,
+                                contentDescription = stringResource(R.string.update_check),
+                                tint = Color.White
+                            )
+                            if (st.updateInfo != null) {
+                                Box(
+                                    Modifier
+                                        .size(10.dp)
+                                        .align(Alignment.TopEnd)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFFFFEA00))
+                                )
+                            }
+                        }
+                    }
+                }
+                IconButton({ vm.showSettings(true) }) {
+                    Icon(Icons.Rounded.Settings, contentDescription = stringResource(R.string.settings), tint = Color.White)
+                }
             }
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 Spacer(Modifier.height(8.dp))
@@ -214,6 +251,13 @@ private fun HomeScreen(st: com.similarfinder.app.UiState, vm: MainViewModel) {
         }
 
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            st.updateInfo?.let { info ->
+                NoticeCard(
+                    stringResource(R.string.update_available_title, info.version),
+                    stringResource(R.string.update_available_body, com.similarfinder.app.BuildConfig.VERSION_NAME, info.version),
+                    stringResource(R.string.update_now)
+                ) { vm.showUpdateDialog(true) }
+            }
             if (!st.permissionsOk) {
                 NoticeCard(stringResource(R.string.perm_media_title), stringResource(R.string.perm_media_body),
                     stringResource(R.string.perm_grant)) { vm.host?.requestPermissions() }
@@ -515,15 +559,82 @@ private fun ActionBtn(icon: ImageVector, label: Int, modifier: Modifier, tint: C
 
 // ====================================================================== نوافذ
 @Composable
-private fun BusyDialog(text: String, fraction: Float, name: String) {
+private fun BusyDialog(
+    text: String,
+    fraction: Float,
+    name: String,
+    canBackground: Boolean,
+    onBackground: () -> Unit,
+    onCancel: () -> Unit
+) {
     AlertDialog(
-        onDismissRequest = {}, confirmButton = {},
+        onDismissRequest = {},
+        confirmButton = {
+            if (canBackground) {
+                TextButton(onBackground) { Text(stringResource(R.string.run_in_bg)) }
+            }
+        },
+        dismissButton = {
+            if (canBackground) {
+                TextButton(onCancel) { Text(stringResource(R.string.cancel)) }
+            }
+        },
         title = { Text(text) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (fraction in 0f..1f) LinearProgressIndicator(progress = { fraction }, Modifier.fillMaxWidth())
                 else LinearProgressIndicator(Modifier.fillMaxWidth())
                 Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp)
+            }
+        }
+    )
+}
+
+@Composable
+private fun UpdateDialog(st: com.similarfinder.app.UiState, vm: MainViewModel) {
+    val info = st.updateInfo ?: return
+    val downloading = st.updateDownloadFraction >= 0f
+    val ready = st.downloadedUpdateApk?.exists() == true
+    AlertDialog(
+        onDismissRequest = { if (!downloading) vm.showUpdateDialog(false) },
+        title = { Text(stringResource(R.string.update_available_title, info.version)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    stringResource(R.string.update_available_body, com.similarfinder.app.BuildConfig.VERSION_NAME, info.version),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                if (info.sizeBytes > 0L) {
+                    Text(
+                        stringResource(R.string.update_size, size(info.sizeBytes)),
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = .7f)
+                    )
+                }
+                if (info.notes.isNotBlank()) {
+                    Text(info.notes, fontSize = 12.sp)
+                }
+                if (downloading) {
+                    val pct = (st.updateDownloadFraction * 100).roundToInt().coerceIn(0, 100)
+                    LinearProgressIndicator(progress = { st.updateDownloadFraction }, modifier = Modifier.fillMaxWidth())
+                    Text(stringResource(R.string.update_downloading, pct), fontSize = 12.sp)
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { vm.startUpdateDownload() },
+                enabled = !downloading
+            ) {
+                Text(stringResource(if (ready) R.string.update_install_now else R.string.update_now))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = {
+                if (downloading) vm.cancelUpdateDownload() else vm.showUpdateDialog(false)
+            }) {
+                Text(stringResource(if (downloading) R.string.cancel else R.string.update_later))
             }
         }
     )
@@ -580,10 +691,21 @@ private fun SettingsDialog(st: com.similarfinder.app.UiState, vm: MainViewModel)
                 SwitchRow(stringResource(R.string.set_hidden), null, s.includeHidden) { vm.updateSettings(s.copy(includeHidden = it)) }
                 SwitchRow(stringResource(R.string.set_trash), stringResource(R.string.set_trash_hint), st.useTrash) { vm.setUseTrash(it) }
                 SwitchRow(stringResource(R.string.set_pergroup), stringResource(R.string.set_pergroup_hint), st.perGroupFolders) { vm.setPerGroup(it) }
+                SwitchRow(stringResource(R.string.set_auto_update), stringResource(R.string.set_auto_update_hint), st.autoCheckUpdates) { vm.setAutoCheckUpdates(it) }
                 if (!st.batteryUnrestricted) {
                     OutlinedButton({ vm.host?.openBatterySettings() }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.perm_bg_title)) }
                 }
+                OutlinedButton({ vm.showSettings(false); vm.checkForUpdates(manual = true) }, Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.update_check))
+                }
                 OutlinedButton({ vm.clearCache() }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.clear_cache)) }
+                Text(
+                    stringResource(R.string.app_version_label, com.similarfinder.app.BuildConfig.VERSION_NAME),
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = .6f),
+                    modifier = Modifier.fillMaxWidth(),
+                    textAlign = TextAlign.Center
+                )
             }
         },
         confirmButton = { TextButton({ vm.showSettings(false) }) { Text(stringResource(R.string.done)) } }

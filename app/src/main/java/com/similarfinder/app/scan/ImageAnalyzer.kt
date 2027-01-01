@@ -194,12 +194,28 @@ object BitmapLoader {
     private fun loadLegacy(context: Context, item: FileItem, maxDim: Int): Loaded? {
         val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         Hashing.openInput(context, item)?.use { BitmapFactory.decodeStream(it, null, opts) }
-        val ow = opts.outWidth; val oh = opts.outHeight
+        var ow = opts.outWidth; var oh = opts.outHeight
         if (ow <= 0 || oh <= 0) return null
         var sample = 1
         while (max(ow, oh) / (sample * 2) >= maxDim) sample *= 2
         val o2 = BitmapFactory.Options().apply { inSampleSize = sample; inPreferredConfig = Bitmap.Config.ARGB_8888 }
-        val bmp = Hashing.openInput(context, item)?.use { BitmapFactory.decodeStream(it, null, o2) } ?: return null
+        var bmp = Hashing.openInput(context, item)?.use { BitmapFactory.decodeStream(it, null, o2) } ?: return null
+        val deg = try {
+            val exif = Hashing.openInput(context, item)?.use { androidx.exifinterface.media.ExifInterface(it) }
+            when (exif?.getAttributeInt(androidx.exifinterface.media.ExifInterface.TAG_ORIENTATION, 1)) {
+                androidx.exifinterface.media.ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+                androidx.exifinterface.media.ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+                androidx.exifinterface.media.ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+                else -> 0f
+            }
+        } catch (_: Throwable) { 0f }
+        if (deg != 0f) {
+            val m = android.graphics.Matrix().apply { postRotate(deg) }
+            val rotated = Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, m, true)
+            if (rotated !== bmp) bmp.recycle()
+            bmp = rotated
+            if (deg == 90f || deg == 270f) { val t = ow; ow = oh; oh = t }
+        }
         return Loaded(bmp, ow, oh)
     }
 
