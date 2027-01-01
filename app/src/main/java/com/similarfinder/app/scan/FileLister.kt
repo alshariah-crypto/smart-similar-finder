@@ -5,6 +5,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.webkit.MimeTypeMap
 import com.similarfinder.app.data.FileItem
@@ -39,7 +40,65 @@ object FileLister {
     fun hasAllFilesAccess(): Boolean =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) Environment.isExternalStorageManager() else true
 
-    /** يجمع كل الملفات عبر MediaStore ثم (إن مُنح الإذن) عبر المسح المباشر للمجلدات. */
+    /** يحوّل URI المجلد المختار من النظام (SAF) إلى مسار فعلي على التخزين الداخلي أو بطاقة SD. */
+    fun treeUriToPath(uri: Uri): String? = try {
+        val docId = DocumentsContract.getTreeDocumentId(uri)
+        val parts = docId.split(':')
+        if (parts.isEmpty()) null
+        else {
+            val vol = parts[0]
+            val rel = parts.getOrNull(1)?.trim('/') ?: ""
+            val base = if (vol.equals("primary", ignoreCase = true)) {
+                Environment.getExternalStorageDirectory().absolutePath
+            } else {
+                "/storage/$vol"
+            }
+            if (rel.isEmpty()) base else "$base/$rel"
+        }
+    } catch (_: Throwable) { null }
+
+    fun displayFolder(path: String): String {
+        val primary = Environment.getExternalStorageDirectory().absolutePath
+        return when {
+            path == primary -> "التخزين الداخلي"
+            path.startsWith("$primary/") -> path.removePrefix("$primary/")
+            path.startsWith("/storage/") -> "SD: " + path.removePrefix("/storage/")
+            else -> path
+        }
+    }
+
+    /** يعيد كل جذور التخزين المتاحة (الذاكرة الداخلية + بطاقة SD الخارجية إن وُجدت). */
+    fun storageRoots(context: Context): List<File> {
+        val roots = LinkedHashMap<String, File>()
+        val primary = Environment.getExternalStorageDirectory()
+        if (primary.exists() && primary.canRead()) roots[primary.absolutePath] = primary
+        try {
+            context.getExternalFilesDirs(null).filterNotNull().forEach { appDir ->
+                val p = appDir.absolutePath
+                val idx = p.indexOf("/Android/")
+                if (idx > 0) {
+                    val vol = File(p.substring(0, idx))
+                    if (vol.exists() && vol.canRead()) roots[vol.absolutePath] = vol
+                }
+            }
+        } catch (_: Throwable) { }
+        return roots.values.toList()
+    }
+
+    fun isPathUnder(path: String, folder: String): Boolean {
+        val f = folder.trimEnd('/')
+        return path == f || path.startsWith("$f/")
+    }
+
+    fun matchesFolderFilters(path: String?, settings: ScanSettings): Boolean {
+        if (settings.includedFolders.isEmpty() && settings.excludedFolders.isEmpty()) return true
+        if (path == null) return settings.includedFolders.isEmpty()
+        if (settings.excludedFolders.any { isPathUnder(path, it) }) return false
+        if (settings.includedFolders.isNotEmpty() && settings.includedFolders.none { isPathUnder(path, it) }) return false
+        return true
+    }
+
+    /** يجمع كل الملفات عبر MediaStore ثم (إن مُنح الإذن) عبر المسح المباشر للذاكرة الداخلية وبطاقة SD. */
     fun listAll(
         context: Context,
         settings: ScanSettings,
@@ -50,7 +109,7 @@ object FileLister {
 
         // ---- 1) MediaStore (صور/فيديو/صوت/ملفات) ----
         try {
-            queryMediaStore(context, minBytes, settings.includeHidden) { item ->
+            queryMediaStore(context, minBytes, settings) { item ->
                 result[item.path ?: item.uri.toString()] = item
                 if (result.size % 200 == 0) onProgress(result.size)
             }
@@ -58,17 +117,23 @@ object FileLister {
 
         // ---- 2) مسح مباشر (يتطلب إذن "الوصول لكل الملفات") ----
         if (hasAllFilesAccess()) {
-            val root = Environment.getExternalStorageDirectory()
-            walk(root, settings.includeHidden) { f ->
-                val p = f.absolutePath
-                if (!result.containsKey(p) && f.length() >= minBytes) {
-                    val mime = MimeTypeMap.getSingleton()
-                        .getMimeTypeFromExtension(f.extension.lowercase()) ?: "application/octet-stream"
-                    result[p] = FileItem(
-                        id = p, uri = Uri.fromFile(f), path = p, name = f.name, size = f.length(),
-                        modified = f.lastModified(), mime = mime, kind = kindOf(f.name, mime)
-                    )
-                    if (result.size % 200 == 0) onProgress(result.size)
+            val walkRoots = if (settings.includedFolders.isNotEmpty()) {
+                settings.includedFolders.map { File(it) }.filter { it.exists() && it.canRead() }
+            } else {
+                storageRoots(context)
+            }
+            for (root in walkRoots) {
+                walk(root, root, settings) { f ->
+                    val p = f.absolutePath
+                    if (!result.containsKey(p) && f.length() >= minBytes && matchesFolderFilters(p, settings)) {
+                        val mime = MimeTypeMap.getSingleton()
+                            .getMimeTypeFromExtension(f.extension.lowercase()) ?: "application/octet-stream"
+                        result[p] = FileItem(
+                            id = p, uri = Uri.fromFile(f), path = p, name = f.name, size = f.length(),
+                            modified = f.lastModified(), mime = mime, kind = kindOf(f.name, mime)
+                        )
+                        if (result.size % 200 == 0) onProgress(result.size)
+                    }
                 }
             }
         }
@@ -77,7 +142,7 @@ object FileLister {
     }
 
     private fun queryMediaStore(
-        context: Context, minBytes: Long, includeHidden: Boolean, emit: (FileItem) -> Unit
+        context: Context, minBytes: Long, settings: ScanSettings, emit: (FileItem) -> Unit
     ) {
         val collection = MediaStore.Files.getContentUri("external")
         val proj = arrayOf(
@@ -105,8 +170,9 @@ object FileLister {
             while (c.moveToNext()) {
                 val name = c.getString(iName) ?: continue
                 val path = c.getString(iData)
-                if (path != null && !includeHidden && isHiddenPath(path)) continue
-                if (name.startsWith(".") && !includeHidden) continue
+                if (path != null && !settings.includeHidden && isHiddenPath(path)) continue
+                if (name.startsWith(".") && !settings.includeHidden) continue
+                if (!matchesFolderFilters(path, settings)) continue
                 val mime = c.getString(iMime) ?: ""
                 val mType = c.getInt(iType)
                 val kind = when (mType) {
@@ -144,14 +210,16 @@ object FileLister {
 
     private fun isHiddenPath(p: String) = p.contains("/.") || p.contains("/Android/data") || p.contains("/Android/obb")
 
-    private fun walk(dir: File, includeHidden: Boolean, onFile: (File) -> Unit) {
+    private fun walk(root: File, dir: File, settings: ScanSettings, onFile: (File) -> Unit) {
+        val dirPath = dir.absolutePath
+        if (settings.excludedFolders.any { isPathUnder(dirPath, it) }) return
         val children = dir.listFiles() ?: return
         for (f in children) {
             val n = f.name
-            if (!includeHidden && n.startsWith(".")) continue
+            if (!settings.includeHidden && n.startsWith(".")) continue
             if (f.isDirectory) {
-                if (n == "Android" && dir == Environment.getExternalStorageDirectory()) continue
-                walk(f, includeHidden, onFile)
+                if (n == "Android" && dir == root) continue
+                walk(root, f, settings, onFile)
             } else onFile(f)
         }
     }

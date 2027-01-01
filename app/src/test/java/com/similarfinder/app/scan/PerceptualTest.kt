@@ -95,9 +95,22 @@ class PerceptualTest {
         assertTrue(Perceptual.histIntersection(h, ha) > 0.7f)
     }
 
+    @Test fun horizontallyMirroredCopyIsDetected() {
+        val a = scene(7)
+        val flipped = Px(a.w, a.h, IntArray(a.data.size) { idx ->
+            val y = idx / a.w
+            val x = idx % a.w
+            a.data[y * a.w + (a.w - 1 - x)]
+        })
+        val fa = Perceptual.features(a, a.w, a.h)
+        val fb = Perceptual.features(flipped, flipped.w, flipped.h)
+        val d = Similarity.imageDistance(fa, fb)
+        assertTrue("flippedDist=$d", d <= 6)
+    }
+
     @Test fun featuresSerializationRoundTrip() {
         val f = Perceptual.features(scene(4), 400, 300)
         val g = ImageFeatures.fromBytes(f.toBytes())
-        assertTrue(f.phash == g.phash && f.dhash == g.dhash && g.width == 400)
+        assertTrue(f.phash == g.phash && f.dhash == g.dhash && f.phashFlip == g.phashFlip && f.dhashFlip == g.dhashFlip && g.width == 400)
     }
 }

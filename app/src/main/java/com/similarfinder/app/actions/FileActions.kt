@@ -50,11 +50,13 @@ object FileActions {
         if (media.isNotEmpty()) {
             when {
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && (useTrash || !allFiles) -> {
-                    val uris = media.map { it.uri }
+                    // تقسيم الدفعات لحد 200 ملف لتفادي TransactionTooLargeException مع المجموعات الضخمة
+                    val batch = media.take(200)
+                    val uris = batch.map { it.uri }
                     val pi = if (useTrash) MediaStore.createTrashRequest(context.contentResolver, uris, true)
                     else MediaStore.createDeleteRequest(context.contentResolver, uris)
                     intent = pi.intentSender
-                    intentItems.addAll(media)
+                    intentItems.addAll(batch)
                 }
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> {
                     for (f in media) {
@@ -163,13 +165,14 @@ object FileActions {
     }
 }
 
-/** رفع إلى Google Drive عبر REST API (نطاق drive.file: يرى التطبيق ملفاته فقط). */
+/** رفع إلى Google Drive عبر REST API بنظام الأجزاء القابل للاستئناف (Chunked Resumable). */
 class DriveUploader(private val context: Context, private val token: String) {
 
     companion object {
         const val SCOPE = "https://www.googleapis.com/auth/drive.file"
         private const val API = "https://www.googleapis.com/drive/v3/files"
         private const val UPLOAD = "https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable"
+        private const val CHUNK_SIZE = 8 * 1024 * 1024 // مضاعف 256KB وفق متطلبات Google Drive
     }
 
     private fun open(url: String, method: String): HttpURLConnection =
@@ -204,7 +207,7 @@ class DriveUploader(private val context: Context, private val token: String) {
         return JSONObject(resp).getString("id")
     }
 
-    /** رفع ملف واحد (Resumable upload). يعيد معرّف الملف في Drive. */
+    /** رفع ملف واحد بأجزاء 8MB مع إعادة محاولة تلقائية (مناسب للفيديوهات الكبيرة). */
     fun upload(item: FileItem, parentId: String): String {
         val mime = item.mime.ifBlank { "application/octet-stream" }
         val meta = JSONObject().put("name", item.name).put("parents", JSONArray().put(parentId))
@@ -218,16 +221,80 @@ class DriveUploader(private val context: Context, private val token: String) {
         if (init.responseCode !in 200..299) throw IllegalStateException("Drive ${init.responseCode}: ${readBody(init)}")
         val loc = init.getHeaderField("Location") ?: throw IllegalStateException("No upload location")
 
-        val put = (URL(loc).openConnection() as HttpURLConnection).apply {
-            requestMethod = "PUT"; doOutput = true
-            connectTimeout = 20_000; readTimeout = 120_000
-            setRequestProperty("Content-Type", mime)
-            setFixedLengthStreamingMode(item.size)
+        if (item.size <= CHUNK_SIZE) {
+            return uploadSinglePut(loc, item, mime)
         }
-        Hashing.openInput(context, item)?.use { ins -> put.outputStream.use { out -> ins.copyTo(out, 256 * 1024) } }
-            ?: throw IllegalStateException("Cannot read ${item.name}")
-        val body = readBody(put)
-        if (put.responseCode !in 200..299) throw IllegalStateException("Drive ${put.responseCode}: $body")
-        return JSONObject(body).optString("id")
+
+        val buf = ByteArray(CHUNK_SIZE)
+        var offset = 0L
+        Hashing.openInput(context, item)?.use { ins ->
+            while (offset < item.size) {
+                var readTotal = 0
+                while (readTotal < buf.size && offset + readTotal < item.size) {
+                    val n = ins.read(buf, readTotal, minOf(buf.size - readTotal, (item.size - offset - readTotal).toInt()))
+                    if (n < 0) break
+                    readTotal += n
+                }
+                if (readTotal <= 0) break
+                val end = offset + readTotal - 1
+                var attempt = 0
+                while (true) {
+                    attempt++
+                    val put = (URL(loc).openConnection() as HttpURLConnection).apply {
+                        requestMethod = "PUT"; doOutput = true
+                        connectTimeout = 20_000; readTimeout = 120_000
+                        setRequestProperty("Content-Type", mime)
+                        setRequestProperty("Content-Range", "bytes $offset-$end/${item.size}")
+                        setFixedLengthStreamingMode(readTotal)
+                    }
+                    try {
+                        put.outputStream.use { it.write(buf, 0, readTotal) }
+                        val code = put.responseCode
+                        when {
+                            code in 200..299 -> return JSONObject(readBody(put)).optString("id")
+                            code == 308 -> { offset += readTotal; break }
+                            code in setOf(408, 429, 500, 502, 503, 504) && attempt < 3 -> {
+                                Thread.sleep(1500L * attempt)
+                            }
+                            else -> throw IllegalStateException("Drive $code: ${readBody(put)}")
+                        }
+                    } catch (e: java.io.IOException) {
+                        if (attempt >= 3) throw e
+                        Thread.sleep(1500L * attempt)
+                    } finally {
+                        put.disconnect()
+                    }
+                }
+            }
+        } ?: throw IllegalStateException("Cannot read ${item.name}")
+        throw IllegalStateException("Upload ended without completion")
+    }
+
+    private fun uploadSinglePut(loc: String, item: FileItem, mime: String): String {
+        var attempt = 0
+        while (true) {
+            attempt++
+            val put = (URL(loc).openConnection() as HttpURLConnection).apply {
+                requestMethod = "PUT"; doOutput = true
+                connectTimeout = 20_000; readTimeout = 120_000
+                setRequestProperty("Content-Type", mime)
+                setFixedLengthStreamingMode(item.size)
+            }
+            try {
+                Hashing.openInput(context, item)?.use { ins -> put.outputStream.use { out -> ins.copyTo(out, 256 * 1024) } }
+                    ?: throw IllegalStateException("Cannot read ${item.name}")
+                val code = put.responseCode
+                val body = readBody(put)
+                if (code in 200..299) return JSONObject(body).optString("id")
+                if (code in setOf(408, 429, 500, 502, 503, 504) && attempt < 3) {
+                    Thread.sleep(1500L * attempt)
+                } else throw IllegalStateException("Drive $code: $body")
+            } catch (e: java.io.IOException) {
+                if (attempt >= 3) throw e
+                Thread.sleep(1500L * attempt)
+            } finally {
+                put.disconnect()
+            }
+        }
     }
 }

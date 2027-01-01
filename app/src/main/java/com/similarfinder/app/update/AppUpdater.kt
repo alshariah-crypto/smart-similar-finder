@@ -63,16 +63,30 @@ object AppUpdater {
         if (!isNewerVersion(tag, currentVersion)) return null
 
         val assets = json.optJSONArray("assets") ?: return null
+        val prefersArm64 = try {
+            android.os.Build.SUPPORTED_ABIS?.firstOrNull()?.equals("arm64-v8a", ignoreCase = true) == true
+        } catch (_: Throwable) { false }
+
         var chosenUrl = ""
         var chosenSize = 0L
+        var bestScore = -1
         for (i in 0 until assets.length()) {
             val a = assets.getJSONObject(i)
             val name = a.optString("name", "")
             val url = a.optString("browser_download_url", "")
-            if (name.endsWith(".apk", ignoreCase = true) && url.isNotBlank()) {
+            if (!name.endsWith(".apk", ignoreCase = true) || url.isBlank()) continue
+            val isArm64 = name.contains("arm64", ignoreCase = true)
+            val isRelease = name.contains("release", ignoreCase = true)
+            val score = when {
+                prefersArm64 && isArm64 -> 3
+                !isArm64 && isRelease -> 2
+                !isArm64 -> 1
+                else -> 0
+            }
+            if (score > bestScore) {
+                bestScore = score
                 chosenUrl = url
                 chosenSize = a.optLong("size", 0L)
-                if (name.contains("release", ignoreCase = true)) break
             }
         }
         if (chosenUrl.isBlank()) return null

@@ -34,7 +34,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicLong
 
-enum class TransferKind { COPY, MOVE, DRIVE_UPLOAD }
+enum class TransferKind { COPY, MOVE, DRIVE_UPLOAD, APP_UPDATE }
 
 sealed class TransferState {
     data object Idle : TransferState()
@@ -51,7 +51,8 @@ sealed class TransferState {
         val succeeded: List<FileItem>,
         val failedCount: Int,
         val error: String,
-        val deleteAfter: Boolean
+        val deleteAfter: Boolean,
+        val downloadedApk: java.io.File? = null
     ) : TransferState()
 }
 
@@ -76,6 +77,11 @@ internal sealed class TransferRequest(
         pairs: List<Pair<DuplicateGroup, List<FileItem>>>,
         deleteAfter: Boolean
     ) : TransferRequest(id, TransferKind.DRIVE_UPLOAD, pairs, deleteAfter)
+
+    class AppUpdate(
+        id: Long,
+        val info: com.similarfinder.app.update.UpdateInfo
+    ) : TransferRequest(id, TransferKind.APP_UPDATE, emptyList(), false)
 }
 
 object TransferController {
@@ -115,6 +121,17 @@ object TransferController {
         val total = pairs.sumOf { it.second.size }
         val label = context.getString(R.string.busy_uploading)
         _state.value = TransferState.Running(id, label, 0, total, "")
+        ContextCompat.startForegroundService(
+            context,
+            Intent(context, TransferForegroundService::class.java).setAction(TransferForegroundService.ACTION_START)
+        )
+    }
+
+    fun startAppUpdate(context: Context, info: com.similarfinder.app.update.UpdateInfo) {
+        val id = idGen.incrementAndGet()
+        pending = TransferRequest.AppUpdate(id, info)
+        val label = context.getString(R.string.update_downloading_title, info.version)
+        _state.value = TransferState.Running(id, label, 0, 100, info.version)
         ContextCompat.startForegroundService(
             context,
             Intent(context, TransferForegroundService::class.java).setAction(TransferForegroundService.ACTION_START)
@@ -177,8 +194,8 @@ class TransferForegroundService : Service() {
             }
             ACTION_START -> {
                 val req = TransferController.pending ?: run { stopSelf(); return START_NOT_STICKY }
-                val label = labelFor(req.kind)
-                val total = req.pairs.sumOf { it.second.size }
+                val label = labelFor(req)
+                val total = if (req is TransferRequest.AppUpdate) 100 else req.pairs.sumOf { it.second.size }
                 val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC else 0
                 ServiceCompat.startForeground(this, NOTIF_PROGRESS_ID, buildProgress(label, 0, total, ""), type)
                 runTransfer(req, label, total)
@@ -198,13 +215,17 @@ class TransferForegroundService : Service() {
         stopSelf()
     }
 
-    private fun labelFor(kind: TransferKind): String = getString(
-        when (kind) {
-            TransferKind.COPY -> R.string.busy_copying
-            TransferKind.MOVE -> R.string.busy_moving
-            TransferKind.DRIVE_UPLOAD -> R.string.busy_uploading
-        }
-    )
+    private fun labelFor(req: TransferRequest): String = when (req) {
+        is TransferRequest.AppUpdate -> getString(R.string.update_downloading_title, req.info.version)
+        else -> getString(
+            when (req.kind) {
+                TransferKind.COPY -> R.string.busy_copying
+                TransferKind.MOVE -> R.string.busy_moving
+                TransferKind.DRIVE_UPLOAD -> R.string.busy_uploading
+                TransferKind.APP_UPDATE -> R.string.update_check
+            }
+        )
+    }
 
     private fun runTransfer(req: TransferRequest, label: String, total: Int) {
         job?.cancel()
@@ -216,6 +237,7 @@ class TransferForegroundService : Service() {
                 val succeeded = ArrayList<FileItem>()
                 var failed = 0
                 var lastError = ""
+                var downloadedApk: java.io.File? = null
                 when (req) {
                     is TransferRequest.Folder -> {
                         val r = FileActions.copyToFolder(applicationContext, req.treeUri, req.pairs, req.perGroup) { d, t, name ->
@@ -253,13 +275,29 @@ class TransferForegroundService : Service() {
                             lastError = e.message ?: ""
                         }
                     }
+                    is TransferRequest.AppUpdate -> {
+                        try {
+                            downloadedApk = com.similarfinder.app.update.AppUpdater.downloadApk(
+                                applicationContext,
+                                req.info
+                            ) { doneBytes, totalBytes ->
+                                val pct = if (totalBytes > 0L) ((doneBytes * 100L) / totalBytes).toInt().coerceIn(0, 100) else 0
+                                TransferController.update(TransferState.Running(req.id, label, pct, 100, "${pct}%"))
+                                maybeNotifyProgress(label, pct, 100, "${pct}%")
+                            }
+                        } catch (e: Throwable) {
+                            if (e is CancellationException) throw e
+                            failed = 1
+                            lastError = e.message ?: ""
+                        }
+                    }
                 }
                 TransferController.update(
-                    TransferState.Finished(req.id, req.kind, succeeded, failed, lastError, req.deleteAfter)
+                    TransferState.Finished(req.id, req.kind, succeeded, failed, lastError, req.deleteAfter, downloadedApk)
                 )
                 releaseWakeLock()
                 ServiceCompat.stopForeground(this@TransferForegroundService, ServiceCompat.STOP_FOREGROUND_REMOVE)
-                notifySafe(NOTIF_DONE_ID, buildDone(req.kind, succeeded.size, failed))
+                notifySafe(NOTIF_DONE_ID, buildDone(req, succeeded.size, failed))
                 stopSelf()
             } catch (_: CancellationException) {
                 TransferController.update(TransferState.Idle)
@@ -330,14 +368,21 @@ class TransferForegroundService : Service() {
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .build()
 
-    private fun buildDone(kind: TransferKind, ok: Int, failed: Int): Notification {
-        val body = when (kind) {
-            TransferKind.DRIVE_UPLOAD -> getString(R.string.msg_uploaded, ok, failed)
+    private fun buildDone(req: TransferRequest, ok: Int, failed: Int): Notification {
+        val title = if (req is TransferRequest.AppUpdate && failed == 0) {
+            getString(R.string.notif_update_ready_title)
+        } else {
+            getString(R.string.notif_transfer_done)
+        }
+        val body = when (req) {
+            is TransferRequest.AppUpdate -> if (failed == 0) getString(R.string.notif_update_ready_body, req.info.version)
+            else getString(R.string.msg_update_download_failed, "")
+            is TransferRequest.Drive -> getString(R.string.msg_uploaded, ok, failed)
             else -> getString(R.string.msg_copied, ok, failed)
         }
         return NotificationCompat.Builder(this, CH_DONE)
             .setSmallIcon(R.drawable.ic_stat_scan)
-            .setContentTitle(getString(R.string.notif_transfer_done))
+            .setContentTitle(title)
             .setContentText(body)
             .setAutoCancel(true)
             .setContentIntent(openAppIntent())

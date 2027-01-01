@@ -136,6 +136,14 @@ class ScanEngine(private val context: Context) {
                 groups += sizeGroups(all, settings, gid).also { gid += it.size }
                 return@withContext finish(groups, all.size, false, false, t0)
             }
+            if (mode == ScanMode.BLURRY) {
+                groups += blurryGroups(all, settings, onProgress)
+                return@withContext finish(groups, all.size, false, false, t0)
+            }
+            if (mode == ScanMode.LARGE) {
+                groups += largeGroups(all, settings)
+                return@withContext finish(groups, all.size, false, false, t0)
+            }
 
             // ---- تطابق تام ----
             val exactGroups = findExact(all, onProgress)
@@ -271,7 +279,7 @@ class ScanEngine(private val context: Context) {
         val counter = Counter(s(if (useAi) R.string.stage_images_ai else R.string.stage_images), reps.size, onProgress)
         val indexed = reps.withIndex().toList()
         parallel(indexed, 4) { (i, it) ->
-            val fk = "img1:" + it.cacheKey
+            val fk = "img2:" + it.cacheKey
             val ek = "emb1:" + it.cacheKey
             var f = cache.get(fk)?.let { b -> ImageFeatures.fromBytes(b) }
             var e = if (useAi) cache.get(ek)?.let { b -> Codec.toFloats(b) } else null
@@ -297,12 +305,13 @@ class ScanEngine(private val context: Context) {
         val edges = HashMap<Long, Edge>()
         fun key(a: Int, b: Int) = a.toLong() * reps.size + b
 
-        // --- 1) بصمات إدراكية (O(n²) سريعة بعمليات XOR) ---
+        // --- 1) بصمات إدراكية (مع دعم الانعكاس الأفقي) ---
         val sens = st.visualSensitivity.coerceIn(0, 100)
         val maxSum = 6 + (sens * 0.4).toInt()
         val histMin = 0.70f - sens * 0.004f
         val n = reps.size
         val ph = LongArray(n) { feats[it]?.phash ?: 0L }
+        val phf = LongArray(n) { feats[it]?.phashFlip ?: 0L }
         val ok = BooleanArray(n) { feats[it] != null }
         onProgress(ScanProgress(s(R.string.stage_compare), 0, 0))
         for (i in 0 until n) {
@@ -310,10 +319,13 @@ class ScanEngine(private val context: Context) {
             val fi = feats[i]!!
             for (j in i + 1 until n) {
                 if (!ok[j]) continue
-                val hp = java.lang.Long.bitCount(ph[i] xor ph[j])
-                if (hp > maxSum) continue
+                val hpDirect = java.lang.Long.bitCount(ph[i] xor ph[j])
+                val hpFlip = java.lang.Long.bitCount(ph[i] xor phf[j])
+                if (hpDirect > maxSum && hpFlip > maxSum) continue
                 val fj = feats[j]!!
-                val dist = hp + java.lang.Long.bitCount(fi.dhash xor fj.dhash)
+                val distDirect = hpDirect + java.lang.Long.bitCount(fi.dhash xor fj.dhash)
+                val distFlip = hpFlip + java.lang.Long.bitCount(fi.dhash xor fj.dhashFlip)
+                val dist = min(distDirect, distFlip)
                 if (dist > maxSum) continue
                 if (!Similarity.aspectClose(fi, fj)) continue
                 if (Perceptual.histIntersection(fi.hist, fj.hist) < histMin) continue
@@ -522,7 +534,143 @@ class ScanEngine(private val context: Context) {
                 }
             }
         }
-        return clustersFromEdges(reps, edges, MatchReason.SIMILAR_TEXT, MatchReason.AI_TEXT) to useAi
+        val textClusters = clustersFromEdges(reps, edges, MatchReason.SIMILAR_TEXT, MatchReason.AI_TEXT)
+
+        // ---- PDF ممسوحة ضوئياً (بلا نص قابل للاستخراج): مقارنة بصرية عبر PdfRenderer ----
+        val scannedPdfIndices = (0 until n).filter { feats[it] == null && reps[it].extension == "pdf" }
+        val pdfClusters = if (scannedPdfIndices.size > 1) {
+            val pdfHashes = arrayOfNulls<LongArray>(reps.size) // [p0, d0, p1, d1]
+            val pdfEmbs = arrayOfNulls<FloatArray>(reps.size)
+            val useImgAi = st.useAi && ai.imageAvailable
+            parallel(scannedPdfIndices, 2) { idxPos ->
+                val item = reps[idxPos]
+                val hk = "pdfv1:" + item.cacheKey
+                val ek = "pdfe1:" + item.cacheKey
+                var h = cache.get(hk)?.let { b -> Codec.toLongs(b) }
+                var e = if (useImgAi) cache.get(ek)?.let { b -> Codec.toFloats(b) } else null
+                if (h == null || (useImgAi && e == null)) {
+                    val pages = BitmapLoader.renderPdfPages(context, item, maxPages = 2, maxDim = 256)
+                    if (pages.isNotEmpty()) {
+                        if (h == null) {
+                            val arr = LongArray(pages.size * 2)
+                            pages.forEachIndexed { j, bmp ->
+                                arr[j * 2] = Perceptual.pHash(bmp)
+                                arr[j * 2 + 1] = Perceptual.dHash(bmp)
+                            }
+                            h = arr
+                            cache.put(hk, Codec.longs(*arr))
+                        }
+                        if (useImgAi && e == null) {
+                            e = ai.embedImage(pages.first())
+                            if (e != null) cache.put(ek, Codec.floats(e))
+                        }
+                        pages.forEach { it.recycle() }
+                    }
+                }
+                pdfHashes[idxPos] = h
+                pdfEmbs[idxPos] = e
+            }
+            val sens = st.visualSensitivity.coerceIn(0, 100)
+            val maxAvg = 6 + sens * 0.30
+            val pdfEdges = ArrayList<Edge>()
+            for (x in scannedPdfIndices.indices) {
+                if (x % 32 == 0) currentCoroutineContext().ensureActive()
+                val i = scannedPdfIndices[x]
+                val hi = pdfHashes[i] ?: continue
+                for (y in x + 1 until scannedPdfIndices.size) {
+                    val j = scannedPdfIndices[y]
+                    val hj = pdfHashes[j] ?: continue
+                    val pages = min(hi.size / 2, hj.size / 2)
+                    if (pages <= 0) continue
+                    var tot = 0
+                    for (p in 0 until pages) {
+                        tot += java.lang.Long.bitCount(hi[p * 2] xor hj[p * 2]) +
+                            java.lang.Long.bitCount(hi[p * 2 + 1] xor hj[p * 2 + 1])
+                    }
+                    val avg = tot.toDouble() / pages
+                    if (avg <= maxAvg) {
+                        pdfEdges.add(Edge(i, j, (100 * (1 - avg / 64)).toInt().coerceIn(0, 100), false))
+                    } else if (useImgAi) {
+                        val ei = pdfEmbs[i]; val ej = pdfEmbs[j]
+                        if (ei != null && ej != null) {
+                            val c = Similarity.cosine(ei, ej)
+                            if (c >= max(st.aiThreshold, 0.94f)) {
+                                pdfEdges.add(Edge(i, j, (c * 100).toInt().coerceAtMost(99), true))
+                            }
+                        }
+                    }
+                }
+            }
+            clustersFromEdges(reps, pdfEdges, MatchReason.SCANNED_PDF, MatchReason.SCANNED_PDF)
+        } else emptyList()
+
+        return (textClusters + pdfClusters) to useAi
+    }
+
+    // ------------------------------------------------------------------ صور ضبابية ومهزوزة
+    private suspend fun blurryGroups(
+        items: List<FileItem>, st: ScanSettings, onProgress: (ScanProgress) -> Unit
+    ): List<DuplicateGroup> {
+        val imgs = items.filter { it.kind == FileKind.IMAGE }
+        if (imgs.isEmpty()) return emptyList()
+        val blurry = java.util.Collections.synchronizedList(ArrayList<FileItem>())
+        val counter = Counter(s(R.string.stage_blurry), imgs.size, onProgress)
+        parallel(imgs, 4) { it ->
+            val fk = "img2:" + it.cacheKey
+            var f = cache.get(fk)?.let { b -> ImageFeatures.fromBytes(b) }
+            if (f == null) {
+                val loaded = BitmapLoader.load(context, it, 256)
+                if (loaded != null) {
+                    f = Perceptual.features(loaded.bitmap, loaded.origW, loaded.origH)
+                    cache.put(fk, f.toBytes())
+                    loaded.bitmap.recycle()
+                }
+            }
+            if (f != null && f.width >= 320 && f.height >= 320 && f.sharpness >= 1.5f && f.sharpness <= st.blurThreshold) {
+                blurry.add(
+                    it.copy(
+                        width = if (it.width > 0) it.width else f.width,
+                        height = if (it.height > 0) it.height else f.height,
+                        sharpness = f.sharpness
+                    )
+                )
+            }
+            counter.tick(it.name)
+        }
+        val top = blurry.sortedBy { it.sharpness }.take(250)
+        if (top.isEmpty()) return emptyList()
+        var gid = 0
+        return top.groupBy { it.folder }.values.map { folderItems ->
+            val ordered = folderItems.sortedBy { it.sharpness }
+            DuplicateGroup(
+                id = gid++,
+                kind = FileKind.IMAGE,
+                reason = MatchReason.BLURRY_PHOTOS,
+                similarity = 0,
+                items = ordered,
+                keepId = "",
+                bestId = ""
+            )
+        }
+    }
+
+    // ------------------------------------------------------------------ ملفات ضخمة
+    private fun largeGroups(items: List<FileItem>, st: ScanSettings): List<DuplicateGroup> {
+        val minBytes = st.largeFileMinMb.coerceAtLeast(5) * 1024L * 1024L
+        val big = items.filter { it.size >= minBytes }.sortedByDescending { it.size }.take(300)
+        if (big.isEmpty()) return emptyList()
+        var gid = 0
+        return big.groupBy { it.kind }.map { (kind, list) ->
+            DuplicateGroup(
+                id = gid++,
+                kind = kind,
+                reason = MatchReason.LARGE_FILES,
+                similarity = 0,
+                items = list.sortedByDescending { it.size },
+                keepId = "",
+                bestId = ""
+            )
+        }
     }
 
     // ------------------------------------------------------------------ حجم متقارب
@@ -567,13 +715,23 @@ class ScanEngine(private val context: Context) {
         id: Int, kind: FileKind, reason: MatchReason, sim: Int, items: List<FileItem>,
         sharp: Map<String, Float>, dims: Map<String, Pair<Int, Int>>
     ): DuplicateGroup {
-        val oldest = items.minOf { it.modified }
+        val enriched = items.map { f ->
+            val d = dims[f.id]
+            val sh = sharp[f.id]
+            if (d != null || sh != null) {
+                f.copy(
+                    width = if (f.width > 0) f.width else (d?.first ?: 0),
+                    height = if (f.height > 0) f.height else (d?.second ?: 0),
+                    sharpness = sh ?: f.sharpness
+                )
+            } else f
+        }
+        val oldest = enriched.minOf { it.modified }
         fun score(f: FileItem): Double {
             var sc = 0.0
-            val (w, h) = dims[f.id] ?: (f.width to f.height)
-            sc += (w.toDouble() * h) / 1_000_000.0 * 2.0
+            sc += (f.width.toDouble() * f.height) / 1_000_000.0 * 2.0
             sc += Math.log10(max(1.0, f.size.toDouble()))
-            sharp[f.id]?.let { sc += (it / (it + 150f)) * 4.0 }
+            if (f.sharpness >= 0f) sc += (f.sharpness / (f.sharpness + 150f)) * 4.0
             val p = (f.path ?: "").lowercase()
             if (p.contains("/dcim/camera") || p.contains("/pictures/") && !p.contains("screenshots")) sc += 3.0
             if (badPath.any { p.contains(it) }) sc -= 2.0
@@ -581,8 +739,8 @@ class ScanEngine(private val context: Context) {
             if (f.modified == oldest) sc += 1.0
             return sc
         }
-        val keep = items.maxByOrNull { score(it) } ?: items.first()
-        val ordered = listOf(keep) + items.filter { it.id != keep.id }.sortedBy { it.modified }
+        val keep = enriched.maxByOrNull { score(it) } ?: enriched.first()
+        val ordered = listOf(keep) + enriched.filter { it.id != keep.id }.sortedBy { it.modified }
         return DuplicateGroup(id, kind, reason, sim, ordered, keep.id)
     }
 }

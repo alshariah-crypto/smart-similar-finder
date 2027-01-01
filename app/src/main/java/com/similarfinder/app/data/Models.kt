@@ -7,13 +7,16 @@ enum class FileKind { IMAGE, VIDEO, AUDIO, DOCUMENT, OTHER }
 /** نوع التطابق الذي وُجدت به المجموعة. */
 enum class MatchReason {
     EXACT,          // محتوى مطابق 100% (SHA-256)
-    SIMILAR_IMAGE,  // تشابه بصري (pHash + dHash + ألوان)
+    SIMILAR_IMAGE,  // تشابه بصري (pHash + dHash + ألوان + انعكاس أفقي)
     AI_IMAGE,       // تشابه دلالي بالذكاء الاصطناعي (Embeddings)
     SIMILAR_VIDEO,  // تشابه فيديو (إطارات مفتاحية + مدة)
     SIMILAR_AUDIO,  // تشابه صوت (العنوان/الفنان + المدة)
     SIMILAR_TEXT,   // تشابه مستندات (MinHash/SimHash)
     AI_TEXT,        // تشابه معنوي للنص بالذكاء الاصطناعي
-    SIMILAR_SIZE    // حجم متقارب (احتمال أقل)
+    SCANNED_PDF,    // ملفات PDF ممسوحة ضوئياً متشابهة بصرياً
+    SIMILAR_SIZE,   // حجم متقارب (احتمال أقل)
+    BLURRY_PHOTOS,  // صور ضبابية أو مهزوزة
+    LARGE_FILES     // ملفات ضخمة تستهلك مساحة كبيرة
 }
 
 data class FileItem(
@@ -28,7 +31,8 @@ data class FileItem(
     val width: Int = 0,
     val height: Int = 0,
     val durationMs: Long = 0,
-    val isMediaStore: Boolean = false
+    val isMediaStore: Boolean = false,
+    val sharpness: Float = -1f
 ) {
     val extension: String get() = name.substringAfterLast('.', "").lowercase()
     val folder: String get() = path?.substringBeforeLast('/', "") ?: ""
@@ -42,12 +46,17 @@ data class DuplicateGroup(
     /** نسبة التشابه 0..100 (الحد الأدنى داخل المجموعة) */
     val similarity: Int,
     val items: List<FileItem>,
-    /** العناصر التي يقترح الذكاء الاصطناعي الاحتفاظ بها (الأفضل جودة) */
+    /** العنصر المقترح للاحتفاظ به (فارغ في مجموعات التنظيف مثل الصور الضبابية أو الملفات الضخمة) */
     val keepId: String,
     /** أفضل نسخة حسب تحليل الذكاء الاصطناعي (ثابتة حتى لو غيّر المستخدم الأصل) */
     val bestId: String = keepId
 ) {
-    val reclaimable: Long get() = items.filter { it.id != keepId }.sumOf { it.size }
+    val isCleanerGroup: Boolean
+        get() = reason == MatchReason.BLURRY_PHOTOS || reason == MatchReason.LARGE_FILES
+
+    val reclaimable: Long
+        get() = if (keepId.isEmpty()) items.sumOf { it.size }
+        else items.filter { it.id != keepId }.sumOf { it.size }
 }
 
 enum class KeepRule { BEST, OLDEST, NEWEST, LARGEST }
@@ -59,7 +68,9 @@ enum class ScanMode(val kinds: Set<FileKind>) {
     DOCUMENTS(setOf(FileKind.DOCUMENT)),
     AUDIO(setOf(FileKind.AUDIO)),
     OTHER(setOf(FileKind.OTHER)),
-    SIZE(setOf(FileKind.IMAGE, FileKind.VIDEO, FileKind.AUDIO, FileKind.DOCUMENT, FileKind.OTHER))
+    SIZE(setOf(FileKind.IMAGE, FileKind.VIDEO, FileKind.AUDIO, FileKind.DOCUMENT, FileKind.OTHER)),
+    BLURRY(setOf(FileKind.IMAGE)),
+    LARGE(setOf(FileKind.IMAGE, FileKind.VIDEO, FileKind.AUDIO, FileKind.DOCUMENT, FileKind.OTHER))
 }
 
 data class ScanSettings(
@@ -70,7 +81,15 @@ data class ScanSettings(
     val textThreshold: Float = 0.80f,
     val sizeTolerancePercent: Float = 1.0f,
     val minFileSizeKb: Int = 10,
-    val includeHidden: Boolean = false
+    val includeHidden: Boolean = false,
+    /** مجلدات مختارة للفحص (إذا كانت فارغة يتم فحص كامل الجهاز) */
+    val includedFolders: Set<String> = emptySet(),
+    /** مجلدات مستثناة لا تُفحص أبداً */
+    val excludedFolders: Set<String> = emptySet(),
+    /** الحد الأدنى لوضع الملفات الضخمة بالميجابايت */
+    val largeFileMinMb: Int = 50,
+    /** عتبة اكتشاف الصور الضبابية (تباين لابلاس) */
+    val blurThreshold: Float = 85f
 )
 
 data class ScanProgress(

@@ -132,4 +132,35 @@
     <string name="msg_update_check_failed" formatted="true">تعذر التحقق من التحديثات: %1$s</string>
     <string name="msg_update_download_failed" formatted="true">فشل تنزيل التحديث: %1$s</string>
     <string name="msg_allow_install_unknown">اسمح بالتثبيت من هذا المصدر ثم ارجع للتطبيق ليكتمل التثبيت تلقائياً.</string>
+    <string name="mode_blurry">صور ضبابية</string>
+    <string name="mode_large">ملفات ضخمة</string>
+    <string name="stage_blurry">تحليل وضوح الصور…</string>
+    <string name="reason_scanned_pdf">ملفات PDF مصوّرة متشابهة</string>
+    <string name="reason_blurry">صور ضبابية / مهزوزة</string>
+    <string name="reason_large">ملفات ضخمة تستهلك المساحة</string>
+    <string name="select_all_group">تحديد الكل</string>
+    <string name="select_for_action">تحديد</string>
+    <string name="compare">مقارنة</string>
+    <string name="compare_title">مقارنة جنباً إلى جنب</string>
+    <string name="compare_zoom_hint">اسحب بإصبعين للتكبير المتزامن ومقارنة دقة التفاصيل</string>
+    <string name="sharpness_short" formatted="true">وضوح %1$d</string>
+    <string name="total_freed_stat" formatted="true">✦ وفّرت %1$s (%2$d ملف) حتى الآن</string>
+    <string name="resume_last_scan">متابعة آخر نتائج فحص</string>
+    <string name="folder_filters_active" formatted="true">تصفية المجلدات مفعّلة (فحص: %1$d • استثناء: %2$d)</string>
+    <string name="set_language">لغة التطبيق</string>
+    <string name="lang_sys">تلقائي</string>
+    <string name="lang_ar">العربية</string>
+    <string name="lang_en">English</string>
+    <string name="set_inc_folders">مجلدات الفحص (اختياري)</string>
+    <string name="set_inc_folders_hint">إذا تركته فارغاً يُفحص كامل الهاتف وبطاقة SD.</string>
+    <string name="add_inc_folder">إضافة مجلد للفحص فقط</string>
+    <string name="set_exc_folders">مجلدات مستثناة (محمية)</string>
+    <string name="add_exc_folder">استثناء مجلد من الفحص</string>
+    <string name="set_blur_thr" formatted="true">حساسية الصور الضبابية: %1$d</string>
+    <string name="set_blur_thr_hint">قيمة أعلى = يلتقط صوراً أقل ضبابية.</string>
+    <string name="set_large_mb" formatted="true">الحد الأدنى للملفات الضخمة: %1$d MB</string>
+    <string name="msg_folder_unsupported">تعذر تحديد مسار هذا المجلد، اختر مجلداً من الذاكرة الداخلية أو بطاقة SD.</string>
+    <string name="update_downloading_title" formatted="true">جارٍ تنزيل التحديث %1$s…</string>
+    <string name="notif_update_ready_title">التحديث جاهز للتثبيت</string>
+    <string name="notif_update_ready_body" formatted="true">اكتمل تنزيل الإصدار %1$s — اضغط للتثبيت الآن.</string>
 </resources>

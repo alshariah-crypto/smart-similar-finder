@@ -12,9 +12,17 @@ android {
         applicationId = "com.similarfinder.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.2.0"
-        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+        versionCode = 4
+        versionName = "1.3.0"
+    }
+
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a")
+            isUniversalApk = true
+        }
     }
 
     signingConfigs {
@@ -47,7 +55,10 @@ android {
         buildConfig = true
     }
     androidResources { noCompress += "tflite" }
-    packaging { resources.excludes += setOf("/META-INF/{AL2.0,LGPL2.1}", "META-INF/DEPENDENCIES") }
+    packaging {
+        resources.excludes += setOf("/META-INF/{AL2.0,LGPL2.1}", "META-INF/DEPENDENCIES")
+        jniLibs.excludes += setOf("**/x86/**", "**/x86_64/**")
+    }
 }
 
 dependencies {

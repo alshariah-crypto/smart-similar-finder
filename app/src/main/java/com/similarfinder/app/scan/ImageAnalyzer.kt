@@ -3,10 +3,14 @@ package com.similarfinder.app.scan
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.ColorSpace
 import android.graphics.ImageDecoder
+import android.graphics.pdf.PdfRenderer
 import android.media.MediaMetadataRetriever
 import android.os.Build
+import android.os.ParcelFileDescriptor
 import com.similarfinder.app.data.FileItem
 import java.io.File
 import java.nio.ByteBuffer
@@ -20,14 +24,18 @@ import kotlin.math.sqrt
 class ImageFeatures(
     val phash: Long,
     val dhash: Long,
+    val phashFlip: Long,
+    val dhashFlip: Long,
     val hist: ByteArray,   // 64 خانة لونية مُطبَّعة (0..255)
     val sharpness: Float,
     val width: Int,
     val height: Int
 ) {
     fun toBytes(): ByteArray {
-        val bb = ByteBuffer.allocate(8 + 8 + 64 + 4 + 4 + 4)
-        bb.putLong(phash); bb.putLong(dhash); bb.put(hist)
+        val bb = ByteBuffer.allocate(8 * 4 + 64 + 4 + 4 + 4)
+        bb.putLong(phash); bb.putLong(dhash)
+        bb.putLong(phashFlip); bb.putLong(dhashFlip)
+        bb.put(hist)
         bb.putFloat(sharpness); bb.putInt(width); bb.putInt(height)
         return bb.array()
     }
@@ -36,8 +44,9 @@ class ImageFeatures(
         fun fromBytes(b: ByteArray): ImageFeatures {
             val bb = ByteBuffer.wrap(b)
             val p = bb.long; val d = bb.long
+            val pf = bb.long; val df = bb.long
             val h = ByteArray(64); bb.get(h)
-            return ImageFeatures(p, d, h, bb.float, bb.int, bb.int)
+            return ImageFeatures(p, d, pf, df, h, bb.float, bb.int, bb.int)
         }
     }
 }
@@ -53,7 +62,7 @@ class Px(val w: Int, val h: Int, val data: IntArray) {
     }
 }
 
-/** خوارزميات البصمة الإدراكية (Perceptual Hashing) والتحليل البصري. */
+/** خوارزميات البصمة الإدراكية (Perceptual Hashing) والتحليل البصري مع دعم الانعكاس الأفقي. */
 object Perceptual {
 
     // جدول جيب التمام لتحويل DCT بحجم 32
@@ -83,8 +92,16 @@ object Perceptual {
         return out
     }
 
-    fun dHash(src: Px): Long {
-        val g = grayResize(src, 9, 8)
+    private fun flipGray(g: FloatArray, w: Int, h: Int): FloatArray {
+        val out = FloatArray(g.size)
+        for (y in 0 until h) {
+            val row = y * w
+            for (x in 0 until w) out[row + (w - 1 - x)] = g[row + x]
+        }
+        return out
+    }
+
+    private fun dHashFromGray(g: FloatArray): Long {
         var hash = 0L
         var bit = 0
         for (y in 0 until 8) for (x in 0 until 8) {
@@ -94,10 +111,8 @@ object Perceptual {
         return hash
     }
 
-    fun pHash(src: Px): Long {
+    private fun pHashFromGray(g: FloatArray): Long {
         val n = 32
-        val g = grayResize(src, n, n)
-        // DCT مفصولة: صفوف ثم أعمدة (نحتاج 8×8 الأولى فقط)
         val tmp = Array(n) { DoubleArray(8) }
         for (y in 0 until n) for (u in 0 until 8) {
             var s = 0.0
@@ -117,7 +132,10 @@ object Perceptual {
         return hash
     }
 
-    /** مدرج لوني 4×4×4 من عيّنة 48×48 بمتوسط المساحة. */
+    fun dHash(src: Px): Long = dHashFromGray(grayResize(src, 9, 8))
+    fun pHash(src: Px): Long = pHashFromGray(grayResize(src, 32, 32))
+
+    /** مدرج لوني 4×4×4 من عيّنة 48×48. */
     fun histogram(src: Px): ByteArray {
         val s = 48
         val bins = IntArray(64)
@@ -156,9 +174,20 @@ object Perceptual {
         return (sumSq / cnt - mean * mean).toFloat()
     }
 
-    fun features(px: Px, w: Int, h: Int) = ImageFeatures(
-        pHash(px), dHash(px), histogram(px), sharpness(px), w, h
-    )
+    fun features(px: Px, w: Int, h: Int): ImageFeatures {
+        val g32 = grayResize(px, 32, 32)
+        val g9 = grayResize(px, 9, 8)
+        return ImageFeatures(
+            phash = pHashFromGray(g32),
+            dhash = dHashFromGray(g9),
+            phashFlip = pHashFromGray(flipGray(g32, 32, 32)),
+            dhashFlip = dHashFromGray(flipGray(g9, 9, 8)),
+            hist = histogram(px),
+            sharpness = sharpness(px),
+            width = w,
+            height = h
+        )
+    }
 
     fun features(bmp: Bitmap, w: Int, h: Int) = features(Px.of(bmp), w, h)
     fun pHash(b: Bitmap) = pHash(Px.of(b))
@@ -222,6 +251,42 @@ object BitmapLoader {
     fun ensureArgb(b: Bitmap): Bitmap =
         if (b.config == Bitmap.Config.ARGB_8888) b else b.copy(Bitmap.Config.ARGB_8888, false) ?: b
 
+    /** تحويل الصفحات الأولى من PDF ممسوح ضوئياً إلى صور للمقارنة البصرية (يدعم العربية وكل اللغات). */
+    fun renderPdfPages(context: Context, item: FileItem, maxPages: Int = 2, maxDim: Int = 256): List<Bitmap> {
+        if (item.size > 80L * 1024 * 1024) return emptyList()
+        val out = ArrayList<Bitmap>()
+        var pfd: ParcelFileDescriptor? = null
+        try {
+            val file = item.path?.let { File(it) }?.takeIf { it.canRead() }
+            pfd = if (file != null) ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+            else context.contentResolver.openFileDescriptor(item.uri, "r")
+            if (pfd != null) {
+                PdfRenderer(pfd).use { renderer ->
+                    val count = min(renderer.pageCount, maxPages)
+                    for (idx in 0 until count) {
+                        renderer.openPage(idx).use { page ->
+                            val pw = page.width.coerceAtLeast(1)
+                            val ph = page.height.coerceAtLeast(1)
+                            val scale = maxDim.toFloat() / max(pw, ph)
+                            val tw = max(1, (pw * scale).toInt())
+                            val th = max(1, (ph * scale).toInt())
+                            val bmp = Bitmap.createBitmap(tw, th, Bitmap.Config.ARGB_8888)
+                            Canvas(bmp).drawColor(Color.WHITE)
+                            page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                            out.add(bmp)
+                        }
+                    }
+                }
+            }
+        } catch (_: Throwable) {
+            out.forEach { it.recycle() }
+            out.clear()
+        } finally {
+            try { pfd?.close() } catch (_: Throwable) { }
+        }
+        return out
+    }
+
     /** إطارات الفيديو للمقارنة (نسب مئوية من مدة الفيديو). */
     fun videoFrames(context: Context, item: FileItem, fractions: FloatArray): Pair<List<Bitmap>, Long> {
         val mmr = MediaMetadataRetriever()
@@ -263,9 +328,12 @@ object BitmapLoader {
 }
 
 object Similarity {
-    /** مسافة مركّبة بين صورتين (0..128 بت) — أقل = أشبه. */
-    fun imageDistance(a: ImageFeatures, b: ImageFeatures): Int =
-        Hashing.hamming(a.phash, b.phash) + Hashing.hamming(a.dhash, b.dhash)
+    /** مسافة مركّبة بين صورتين (0..128 بت) مع اختبار الانعكاس الأفقي — أقل = أشبه. */
+    fun imageDistance(a: ImageFeatures, b: ImageFeatures): Int {
+        val direct = Hashing.hamming(a.phash, b.phash) + Hashing.hamming(a.dhash, b.dhash)
+        val flipped = Hashing.hamming(a.phash, b.phashFlip) + Hashing.hamming(a.dhash, b.dhashFlip)
+        return min(direct, flipped)
+    }
 
     fun cosine(a: FloatArray, b: FloatArray): Float {
         var s = 0f; var na = 0f; var nb = 0f
@@ -279,6 +347,6 @@ object Similarity {
         if (a.width <= 0 || a.height <= 0 || b.width <= 0 || b.height <= 0) return true
         val ra = a.width.toFloat() / a.height; val rb = b.width.toFloat() / b.height
         // نسمح بالتدوير 90° أيضاً
-        return abs(ra - rb) / max(ra, rb) <= tol || abs(ra - 1f / rb) / max(ra, 1f / rb) <= tol
+        return abs(ra - rb) / max(ra, rb) <= tol || abs(ra - 1f / rb) / max(ra, rb) <= tol
     }
 }

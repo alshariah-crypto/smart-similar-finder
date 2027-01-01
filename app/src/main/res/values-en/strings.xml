@@ -132,4 +132,35 @@
     <string name="msg_update_check_failed" formatted="true">Update check failed: %1$s</string>
     <string name="msg_update_download_failed" formatted="true">Update download failed: %1$s</string>
     <string name="msg_allow_install_unknown">Allow installing from this source, then return to complete installation automatically.</string>
+    <string name="mode_blurry">Blurry photos</string>
+    <string name="mode_large">Large files</string>
+    <string name="stage_blurry">Analyzing photo sharpness…</string>
+    <string name="reason_scanned_pdf">Visually similar scanned PDFs</string>
+    <string name="reason_blurry">Blurry / out-of-focus photos</string>
+    <string name="reason_large">Large storage-heavy files</string>
+    <string name="select_all_group">Select all</string>
+    <string name="select_for_action">Select</string>
+    <string name="compare">Compare</string>
+    <string name="compare_title">Side-by-side comparison</string>
+    <string name="compare_zoom_hint">Pinch with two fingers for synced zoom to inspect details</string>
+    <string name="sharpness_short" formatted="true">Sharp %1$d</string>
+    <string name="total_freed_stat" formatted="true">✦ %1$s freed (%2$d files) so far</string>
+    <string name="resume_last_scan">Resume last scan results</string>
+    <string name="folder_filters_active" formatted="true">Folder filters active (Include: %1$d • Exclude: %2$d)</string>
+    <string name="set_language">App language</string>
+    <string name="lang_sys">Auto</string>
+    <string name="lang_ar">العربية</string>
+    <string name="lang_en">English</string>
+    <string name="set_inc_folders">Scan folders (optional)</string>
+    <string name="set_inc_folders_hint">Leave empty to scan internal storage and SD card.</string>
+    <string name="add_inc_folder">Add folder to scan</string>
+    <string name="set_exc_folders">Excluded (protected) folders</string>
+    <string name="add_exc_folder">Exclude a folder</string>
+    <string name="set_blur_thr" formatted="true">Blurry photo threshold: %1$d</string>
+    <string name="set_blur_thr_hint">Higher catches mildly blurry photos too.</string>
+    <string name="set_large_mb" formatted="true">Large file minimum: %1$d MB</string>
+    <string name="msg_folder_unsupported">Could not resolve folder path; pick a folder from internal storage or SD card.</string>
+    <string name="update_downloading_title" formatted="true">Downloading update %1$s…</string>
+    <string name="notif_update_ready_title">Update ready to install</string>
+    <string name="notif_update_ready_body" formatted="true">Downloaded %1$s — tap to install now.</string>
 </resources>

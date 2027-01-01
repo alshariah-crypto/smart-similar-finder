@@ -170,6 +170,7 @@ class ScanForegroundService : Service() {
                         notifySafe(NOTIF_PROGRESS_ID, buildProgressNotification(p))
                     }
                 }
+                com.similarfinder.app.data.ScanHistoryStore.save(applicationContext, mode, result)
                 ScanController.update(BackgroundScanState.Finished(scanId, mode, result))
                 releaseWakeLock()
                 ServiceCompat.stopForeground(this@ScanForegroundService, ServiceCompat.STOP_FOREGROUND_REMOVE)

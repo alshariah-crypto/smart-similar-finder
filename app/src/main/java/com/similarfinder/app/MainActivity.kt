@@ -1,7 +1,9 @@
 package com.similarfinder.app
 
+import android.content.Context
 import android.content.Intent
 import android.content.IntentSender
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -18,6 +20,7 @@ import com.google.android.gms.common.api.Scope
 import com.similarfinder.app.actions.DriveUploader
 import com.similarfinder.app.ui.AppRoot
 import com.similarfinder.app.ui.AppTheme
+import java.util.Locale
 
 class MainActivity : ComponentActivity(), Host {
     private val vm: MainViewModel by viewModels()
@@ -37,6 +40,20 @@ class MainActivity : ComponentActivity(), Host {
             vm.onDriveToken(res.accessToken)
         } catch (e: Exception) {
             vm.onDriveToken(null, e.message)
+        }
+    }
+
+    override fun attachBaseContext(newBase: Context) {
+        val lang = newBase.getSharedPreferences("prefs", 0).getString("lang", "sys") ?: "sys"
+        if (lang == "ar" || lang == "en") {
+            val locale = Locale(lang)
+            Locale.setDefault(locale)
+            val cfg = Configuration(newBase.resources.configuration)
+            cfg.setLocale(locale)
+            cfg.setLayoutDirection(locale)
+            super.attachBaseContext(newBase.createConfigurationContext(cfg))
+        } else {
+            super.attachBaseContext(newBase)
         }
     }
 
@@ -93,6 +110,10 @@ class MainActivity : ComponentActivity(), Host {
 
     override fun moveToBackground() {
         moveTaskToBack(true)
+    }
+
+    override fun recreateActivity() {
+        recreate()
     }
 
     override fun launchSender(sender: IntentSender) {

@@ -8,6 +8,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,15 +33,19 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudUpload
+import androidx.compose.material.icons.rounded.Compare
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.DriveFileMove
 import androidx.compose.material.icons.rounded.FolderZip
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.PlayCircle
@@ -50,6 +55,7 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
+import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.AlertDialog
@@ -64,6 +70,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -80,16 +87,23 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -145,7 +159,10 @@ private fun reasonLabel(r: MatchReason): String = stringResource(
         MatchReason.SIMILAR_AUDIO -> R.string.reason_similar_audio
         MatchReason.SIMILAR_TEXT -> R.string.reason_similar_text
         MatchReason.AI_TEXT -> R.string.reason_ai_text
+        MatchReason.SCANNED_PDF -> R.string.reason_scanned_pdf
         MatchReason.SIMILAR_SIZE -> R.string.reason_similar_size
+        MatchReason.BLURRY_PHOTOS -> R.string.reason_blurry
+        MatchReason.LARGE_FILES -> R.string.reason_large
     }
 )
 
@@ -185,13 +202,13 @@ fun AppRoot(vm: MainViewModel) {
     )
     if (st.showSettings) SettingsDialog(st, vm)
     if (st.showUpdateDialog && st.updateInfo != null) UpdateDialog(st, vm)
+    st.compareGroup?.let { CompareDialog(it, st.selected, vm) }
     st.preview?.let { PreviewDialog(it) { vm.preview(null) } }
 }
 
 // ====================================================================== الرئيسية
 @Composable
 private fun HomeScreen(st: com.similarfinder.app.UiState, vm: MainViewModel) {
-    val ctx = LocalContext.current
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Box(
             Modifier.fillMaxWidth()
@@ -201,7 +218,7 @@ private fun HomeScreen(st: com.similarfinder.app.UiState, vm: MainViewModel) {
             Row(Modifier.align(Alignment.TopEnd), verticalAlignment = Alignment.CenterVertically) {
                 IconButton({ vm.onUpdateIconClick() }) {
                     Box(contentAlignment = Alignment.Center) {
-                        if (st.checkingUpdate) {
+                        if (st.checkingUpdate || st.updateDownloadFraction >= 0f) {
                             CircularProgressIndicator(
                                 color = Color.White,
                                 strokeWidth = 2.dp,
@@ -237,6 +254,18 @@ private fun HomeScreen(st: com.similarfinder.app.UiState, vm: MainViewModel) {
                 Spacer(Modifier.height(12.dp))
                 Text(stringResource(R.string.app_name), color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
                 Text(stringResource(R.string.app_tagline), color = Color.White.copy(alpha = .9f), fontSize = 13.sp, textAlign = TextAlign.Center)
+                if (st.totalFreedBytes > 0L) {
+                    Spacer(Modifier.height(8.dp))
+                    Surface(shape = RoundedCornerShape(50), color = Color.White.copy(alpha = .20f)) {
+                        Text(
+                            stringResource(R.string.total_freed_stat, size(st.totalFreedBytes), st.totalDeletedCount),
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                        )
+                    }
+                }
                 Spacer(Modifier.height(16.dp))
                 Button(
                     onClick = { vm.startScan(ScanMode.ALL) },
@@ -255,8 +284,42 @@ private fun HomeScreen(st: com.similarfinder.app.UiState, vm: MainViewModel) {
                 NoticeCard(
                     stringResource(R.string.update_available_title, info.version),
                     stringResource(R.string.update_available_body, com.similarfinder.app.BuildConfig.VERSION_NAME, info.version),
-                    stringResource(R.string.update_now)
+                    stringResource(if (st.downloadedUpdateApk?.exists() == true) R.string.update_install_now else R.string.update_now)
                 ) { vm.showUpdateDialog(true) }
+            }
+            st.savedScan?.let { saved ->
+                val reclaim = saved.result.groups.sumOf { it.reclaimable }
+                Card(
+                    Modifier.fillMaxWidth().clickable { vm.openSavedScan() },
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+                ) {
+                    Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.History, null, tint = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(stringResource(R.string.resume_last_scan), fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                            Text(
+                                stringResource(R.string.results_summary, saved.result.groups.size, size(reclaim)),
+                                fontSize = 12.sp
+                            )
+                        }
+                        TextButton({ vm.openSavedScan() }) { Text(stringResource(R.string.open)) }
+                    }
+                }
+            }
+            val filterCount = st.settings.includedFolders.size + st.settings.excludedFolders.size
+            if (filterCount > 0) {
+                Card(
+                    Modifier.fillMaxWidth().clickable { vm.showSettings(true) },
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                ) {
+                    Text(
+                        stringResource(R.string.folder_filters_active, st.settings.includedFolders.size, st.settings.excludedFolders.size),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(12.dp)
+                    )
+                }
             }
             if (!st.permissionsOk) {
                 NoticeCard(stringResource(R.string.perm_media_title), stringResource(R.string.perm_media_body),
@@ -281,6 +344,8 @@ private fun HomeScreen(st: com.similarfinder.app.UiState, vm: MainViewModel) {
                 Triple(ScanMode.VIDEOS, Icons.Rounded.VideoLibrary, R.string.mode_videos),
                 Triple(ScanMode.DOCUMENTS, Icons.Rounded.Description, R.string.mode_docs),
                 Triple(ScanMode.AUDIO, Icons.Rounded.AudioFile, R.string.mode_audio),
+                Triple(ScanMode.BLURRY, Icons.Rounded.BlurOn, R.string.mode_blurry),
+                Triple(ScanMode.LARGE, Icons.Rounded.Storage, R.string.mode_large),
                 Triple(ScanMode.OTHER, Icons.Rounded.FolderZip, R.string.mode_other),
                 Triple(ScanMode.SIZE, Icons.Rounded.Scale, R.string.mode_size)
             )
@@ -461,27 +526,57 @@ private fun GroupCard(g: DuplicateGroup, selected: Set<String>, vm: MainViewMode
                     Text(stringResource(R.string.group_info, g.items.size, size(g.reclaimable)), fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = .7f))
                 }
-                Surface(shape = RoundedCornerShape(50), color = if (g.similarity >= 95) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary) {
-                    Text("${g.similarity}%", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp))
+                if (!g.isCleanerGroup) {
+                    Surface(shape = RoundedCornerShape(50), color = if (g.similarity >= 95) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary) {
+                        Text("${g.similarity}%", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp))
+                    }
+                } else {
+                    Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.secondary) {
+                        Text(size(g.reclaimable), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp))
+                    }
                 }
             }
             g.items.forEach { item ->
-                ItemRow(item, item.id == g.keepId, item.id in selected,
+                ItemRow(
+                    item = item,
+                    isKeep = g.keepId.isNotEmpty() && item.id == g.keepId,
+                    showStar = !g.isCleanerGroup,
+                    checked = item.id in selected,
                     onToggle = { vm.toggle(item.id) },
                     onKeep = { vm.setKeep(g, item.id) },
-                    onOpen = { vm.preview(item) })
+                    onOpen = { vm.preview(item) }
+                )
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton({ vm.selectGroupDuplicates(g) }) { Text(stringResource(R.string.select_dups), fontSize = 12.sp) }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                TextButton({ vm.selectGroupDuplicates(g) }) {
+                    Text(stringResource(if (g.isCleanerGroup) R.string.select_all_group else R.string.select_dups), fontSize = 12.sp)
+                }
                 TextButton({ vm.clearGroup(g) }) { Text(stringResource(R.string.deselect), fontSize = 12.sp) }
+                if (g.items.size >= 2) {
+                    Spacer(Modifier.weight(1f))
+                    TextButton({ vm.openCompare(g) }) {
+                        Icon(Icons.Rounded.Compare, null, Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(stringResource(R.string.compare), fontSize = 12.sp)
+                    }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun ItemRow(item: FileItem, isKeep: Boolean, checked: Boolean, onToggle: () -> Unit, onKeep: () -> Unit, onOpen: () -> Unit) {
+private fun ItemRow(
+    item: FileItem,
+    isKeep: Boolean,
+    showStar: Boolean,
+    checked: Boolean,
+    onToggle: () -> Unit,
+    onKeep: () -> Unit,
+    onOpen: () -> Unit
+) {
     val date = remember(item.modified) { DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(item.modified)) }
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
@@ -495,14 +590,17 @@ private fun ItemRow(item: FileItem, isKeep: Boolean, checked: Boolean, onToggle:
         Column(Modifier.weight(1f)) {
             Text(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
             val dim = if (item.width > 0) " • ${item.width}×${item.height}" else ""
-            Text("${size(item.size)}$dim • $date", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = .7f))
+            val sharpTxt = if (item.sharpness >= 0f) " • ${stringResource(R.string.sharpness_short, item.sharpness.roundToInt())}" else ""
+            Text("${size(item.size)}$dim$sharpTxt • $date", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = .7f))
             Text(item.folder.removePrefix("/storage/emulated/0/"), maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 10.sp,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = .5f))
             if (isKeep) Text(stringResource(R.string.best_keep), fontSize = 11.sp, color = MaterialTheme.colorScheme.tertiary, fontWeight = FontWeight.Bold)
         }
-        IconButton(onKeep) {
-            Icon(if (isKeep) Icons.Rounded.Star else Icons.Rounded.StarBorder, stringResource(R.string.make_original),
-                tint = if (isKeep) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurface.copy(alpha = .4f))
+        if (showStar) {
+            IconButton(onKeep) {
+                Icon(if (isKeep) Icons.Rounded.Star else Icons.Rounded.StarBorder, stringResource(R.string.make_original),
+                    tint = if (isKeep) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurface.copy(alpha = .4f))
+            }
         }
     }
 }
@@ -596,7 +694,7 @@ private fun UpdateDialog(st: com.similarfinder.app.UiState, vm: MainViewModel) {
     val downloading = st.updateDownloadFraction >= 0f
     val ready = st.downloadedUpdateApk?.exists() == true
     AlertDialog(
-        onDismissRequest = { if (!downloading) vm.showUpdateDialog(false) },
+        onDismissRequest = { vm.showUpdateDialog(false) },
         title = { Text(stringResource(R.string.update_available_title, info.version)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -623,11 +721,12 @@ private fun UpdateDialog(st: com.similarfinder.app.UiState, vm: MainViewModel) {
             }
         },
         confirmButton = {
-            Button(
-                onClick = { vm.startUpdateDownload() },
-                enabled = !downloading
-            ) {
-                Text(stringResource(if (ready) R.string.update_install_now else R.string.update_now))
+            if (downloading) {
+                TextButton({ vm.showUpdateDialog(false) }) { Text(stringResource(R.string.run_in_bg)) }
+            } else {
+                Button(onClick = { vm.startUpdateDownload() }) {
+                    Text(stringResource(if (ready) R.string.update_install_now else R.string.update_now))
+                }
             }
         },
         dismissButton = {
@@ -638,6 +737,168 @@ private fun UpdateDialog(st: com.similarfinder.app.UiState, vm: MainViewModel) {
             }
         }
     )
+}
+
+/** نافذة مقارنة عنصرين جنباً إلى جنب مع تكبير متزامن باللمس (Pinch-to-Zoom). */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CompareDialog(g: DuplicateGroup, selected: Set<String>, vm: MainViewModel) {
+    if (g.items.size < 2) return
+    var rightIdx by remember(g.id, g.items.size) { mutableIntStateOf(1) }
+    val safeRight = rightIdx.coerceIn(1, g.items.lastIndex)
+    val left = g.items[0]
+    val right = g.items[safeRight]
+    var scale by remember(g.id, safeRight) { mutableFloatStateOf(1f) }
+    var offset by remember(g.id, safeRight) { mutableStateOf(Offset.Zero) }
+
+    Dialog(
+        onDismissRequest = { vm.openCompare(null) },
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            Modifier.fillMaxWidth().padding(12.dp),
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surface
+        ) {
+            Column(Modifier.padding(14.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.compare_title), fontWeight = FontWeight.Bold, fontSize = 17.sp, modifier = Modifier.weight(1f))
+                    if (scale > 1.05f) {
+                        TextButton({ scale = 1f; offset = Offset.Zero }) { Text("1x") }
+                    }
+                    IconButton({ vm.openCompare(null) }) { Icon(Icons.Rounded.Close, stringResource(R.string.close)) }
+                }
+
+                if (g.items.size > 2) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items((1 until g.items.size).toList()) { idx ->
+                            FilterChip(
+                                selected = safeRight == idx,
+                                onClick = { rightIdx = idx },
+                                label = { Text("#${idx + 1}") }
+                            )
+                        }
+                    }
+                }
+
+                Row(
+                    Modifier.fillMaxWidth().pointerInput(g.id, safeRight) {
+                        detectTransformGestures { _, pan, zoom, _ ->
+                            val newScale = (scale * zoom).coerceIn(1f, 5f)
+                            scale = newScale
+                            offset = if (newScale <= 1.02f) Offset.Zero else offset + pan
+                        }
+                    },
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    ComparePane(
+                        item = left,
+                        isKeep = g.keepId.isNotEmpty() && left.id == g.keepId,
+                        showStar = !g.isCleanerGroup,
+                        checked = left.id in selected,
+                        scale = scale,
+                        offset = offset,
+                        modifier = Modifier.weight(1f),
+                        onKeep = { vm.setKeep(g, left.id) },
+                        onToggle = { vm.toggle(left.id) }
+                    )
+                    ComparePane(
+                        item = right,
+                        isKeep = g.keepId.isNotEmpty() && right.id == g.keepId,
+                        showStar = !g.isCleanerGroup,
+                        checked = right.id in selected,
+                        scale = scale,
+                        offset = offset,
+                        modifier = Modifier.weight(1f),
+                        onKeep = { vm.setKeep(g, right.id) },
+                        onToggle = { vm.toggle(right.id) }
+                    )
+                }
+
+                Text(
+                    stringResource(R.string.compare_zoom_hint),
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = .6f),
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ComparePane(
+    item: FileItem,
+    isKeep: Boolean,
+    showStar: Boolean,
+    checked: Boolean,
+    scale: Float,
+    offset: Offset,
+    modifier: Modifier,
+    onKeep: () -> Unit,
+    onToggle: () -> Unit
+) {
+    val date = remember(item.modified) { DateFormat.getDateInstance(DateFormat.SHORT).format(Date(item.modified)) }
+    Card(
+        modifier,
+        shape = RoundedCornerShape(14.dp),
+        border = if (isKeep) BorderStroke(2.dp, MaterialTheme.colorScheme.tertiary) else null,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .5f))
+    ) {
+        Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Box(
+                Modifier.fillMaxWidth().aspectRatio(0.85f).clip(RoundedCornerShape(10.dp))
+                    .background(Color.Black.copy(alpha = .12f)),
+                contentAlignment = Alignment.Center
+            ) {
+                if (item.kind == FileKind.IMAGE || item.kind == FileKind.VIDEO) {
+                    AsyncImage(
+                        model = item.uri,
+                        contentDescription = item.name,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize().graphicsLayer(
+                            scaleX = scale,
+                            scaleY = scale,
+                            translationX = offset.x,
+                            translationY = offset.y
+                        )
+                    )
+                } else {
+                    Thumb(item, Modifier.size(72.dp))
+                }
+            }
+            Text(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            Text(size(item.size), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+            if (item.width > 0) Text("${item.width}×${item.height}", fontSize = 11.sp)
+            if (item.sharpness >= 0f) Text(stringResource(R.string.sharpness_short, item.sharpness.roundToInt()), fontSize = 11.sp)
+            Text(date, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = .65f))
+            Text(
+                item.folder.removePrefix("/storage/emulated/0/"),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                fontSize = 10.sp,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = .55f)
+            )
+            if (showStar && !isKeep) {
+                OutlinedButton(onKeep, Modifier.fillMaxWidth(), contentPadding = PaddingValues(vertical = 4.dp)) {
+                    Icon(Icons.Rounded.StarBorder, null, Modifier.size(15.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(stringResource(R.string.make_original), fontSize = 11.sp, maxLines = 1)
+                }
+            } else if (isKeep) {
+                Text(
+                    stringResource(R.string.best_keep),
+                    fontSize = 10.sp,
+                    color = MaterialTheme.colorScheme.tertiary,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            FilledTonalButton(onToggle, Modifier.fillMaxWidth(), contentPadding = PaddingValues(vertical = 4.dp)) {
+                Text(stringResource(if (checked) R.string.deselect else R.string.select_for_action), fontSize = 11.sp, maxLines = 1)
+            }
+        }
+    }
 }
 
 @Composable
@@ -651,6 +912,7 @@ private fun PreviewDialog(item: FileItem, onClose: () -> Unit) {
                 Thumb(item, Modifier.fillMaxWidth().aspectRatio(1.2f))
                 Text("${size(item.size)}  •  ${item.mime}", fontSize = 12.sp)
                 if (item.width > 0) Text("${item.width}×${item.height}", fontSize = 12.sp)
+                if (item.sharpness >= 0f) Text(stringResource(R.string.sharpness_short, item.sharpness.roundToInt()), fontSize = 12.sp)
                 Text(item.path ?: item.uri.toString(), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = .6f))
             }
         },
@@ -669,6 +931,7 @@ private fun PreviewDialog(item: FileItem, onClose: () -> Unit) {
     )
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SettingsDialog(st: com.similarfinder.app.UiState, vm: MainViewModel) {
     val s = st.settings
@@ -676,7 +939,42 @@ private fun SettingsDialog(st: com.similarfinder.app.UiState, vm: MainViewModel)
         onDismissRequest = { vm.showSettings(false) },
         title = { Text(stringResource(R.string.settings)) },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                // ---- اللغة ----
+                Text(stringResource(R.string.set_language), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("sys" to R.string.lang_sys, "ar" to R.string.lang_ar, "en" to R.string.lang_en).forEach { (code, label) ->
+                        FilterChip(
+                            selected = st.language == code,
+                            onClick = { vm.setLanguage(code) },
+                            label = { Text(stringResource(label), fontSize = 12.sp) }
+                        )
+                    }
+                }
+                HorizontalDivider()
+
+                // ---- تصفية المجلدات ----
+                Text(stringResource(R.string.set_inc_folders), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                Text(stringResource(R.string.set_inc_folders_hint), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = .6f))
+                s.includedFolders.forEach { p ->
+                    FolderChipRow(com.similarfinder.app.scan.FileLister.displayFolder(p)) { vm.removeIncludedFolder(p) }
+                }
+                OutlinedButton({ vm.requestFolderOp(FolderOp.ADD_INCLUDE) }, Modifier.fillMaxWidth()) {
+                    Icon(Icons.Rounded.Add, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp))
+                    Text(stringResource(R.string.add_inc_folder), fontSize = 12.sp)
+                }
+
+                Text(stringResource(R.string.set_exc_folders), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                s.excludedFolders.forEach { p ->
+                    FolderChipRow(com.similarfinder.app.scan.FileLister.displayFolder(p)) { vm.removeExcludedFolder(p) }
+                }
+                OutlinedButton({ vm.requestFolderOp(FolderOp.ADD_EXCLUDE) }, Modifier.fillMaxWidth()) {
+                    Icon(Icons.Rounded.Add, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp))
+                    Text(stringResource(R.string.add_exc_folder), fontSize = 12.sp)
+                }
+                HorizontalDivider()
+
+                // ---- معايير الدقة ----
                 LabeledSlider(stringResource(R.string.set_visual, s.visualSensitivity), s.visualSensitivity.toFloat(), 0f..100f,
                     stringResource(R.string.set_visual_hint)) { vm.updateSettings(s.copy(visualSensitivity = it.roundToInt())) }
                 SwitchRow(stringResource(R.string.set_ai), stringResource(R.string.set_ai_hint), s.useAi) { vm.updateSettings(s.copy(useAi = it)) }
@@ -684,6 +982,10 @@ private fun SettingsDialog(st: com.similarfinder.app.UiState, vm: MainViewModel)
                     stringResource(R.string.set_ai_thr_hint)) { vm.updateSettings(s.copy(aiThreshold = (it * 100).roundToInt() / 100f)) }
                 LabeledSlider(stringResource(R.string.set_text_thr, (s.textThreshold * 100).roundToInt()), s.textThreshold, 0.5f..1f,
                     null) { vm.updateSettings(s.copy(textThreshold = (it * 100).roundToInt() / 100f)) }
+                LabeledSlider(stringResource(R.string.set_blur_thr, s.blurThreshold.roundToInt()), s.blurThreshold, 25f..200f,
+                    stringResource(R.string.set_blur_thr_hint)) { vm.updateSettings(s.copy(blurThreshold = it.roundToInt().toFloat())) }
+                LabeledSlider(stringResource(R.string.set_large_mb, s.largeFileMinMb), s.largeFileMinMb.toFloat(), 10f..500f,
+                    null) { vm.updateSettings(s.copy(largeFileMinMb = it.roundToInt())) }
                 LabeledSlider(stringResource(R.string.set_size_tol, s.sizeTolerancePercent), s.sizeTolerancePercent, 0f..10f,
                     null) { vm.updateSettings(s.copy(sizeTolerancePercent = (it * 10).roundToInt() / 10f)) }
                 LabeledSlider(stringResource(R.string.set_min_size, s.minFileSizeKb), s.minFileSizeKb.toFloat(), 1f..2048f,
@@ -710,6 +1012,16 @@ private fun SettingsDialog(st: com.similarfinder.app.UiState, vm: MainViewModel)
         },
         confirmButton = { TextButton({ vm.showSettings(false) }) { Text(stringResource(R.string.done)) } }
     )
+}
+
+@Composable
+private fun FolderChipRow(label: String, onRemove: () -> Unit) {
+    Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(label, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            IconButton(onRemove, Modifier.size(28.dp)) { Icon(Icons.Rounded.Close, null, Modifier.size(16.dp)) }
+        }
+    }
 }
 
 @Composable
