@@ -163,4 +163,43 @@
     <string name="update_downloading_title" formatted="true">جارٍ تنزيل التحديث %1$s…</string>
     <string name="notif_update_ready_title">التحديث جاهز للتثبيت</string>
     <string name="notif_update_ready_body" formatted="true">اكتمل تنزيل الإصدار %1$s — اضغط للتثبيت الآن.</string>
+    <string name="stage_faces">تحليل جودة الوجوه والابتسامة بالذكاء الاصطناعي…</string>
+    <string name="stage_shared_search">البحث عن ملفات مشابهة للملف المشارَك…</string>
+    <string name="reason_similar_audio_acoustic">صوتيات متشابهة بالبصمة الصوتية (تحليل الموجة)</string>
+    <string name="reason_whatsapp_sent">ملفات واتساب/تيليجرام المرسلة (نسخ مكررة)</string>
+    <string name="reason_old_screenshots">لقطات شاشة قديمة (أكثر من 30 يوماً)</string>
+    <string name="reason_shared_match">ملفات مشابهة للملف المشارَك</string>
+    <string name="quick_presets">تنظيف سريع بضغطة واحدة</string>
+    <string name="mode_whatsapp_sent">مرسلات واتساب</string>
+    <string name="mode_old_screenshots">لقطات قديمة</string>
+    <string name="face_eyes_smile">☺ عيون مفتوحة وابتسامة</string>
+    <string name="face_eyes_open">◉ عيون مفتوحة</string>
+    <string name="face_eyes_closed">⚠ عيون مغمضة</string>
+    <string name="insights_title">خريطة التكرار الذكية</string>
+    <string name="insights_top_folder">أكثر مجلد يستهلك المساحة بالتكرار</string>
+    <string name="review_now">مراجعة</string>
+    <string name="swipe_btn">مراجعة بالسحب</string>
+    <string name="swipe_title">المراجعة السريعة بالسحب</string>
+    <string name="swipe_done_title">انتهت المراجعة!</string>
+    <string name="swipe_done_body" formatted="true">تم تحديد %1$d ملف للحذف أو النقل. يمكنك التنفيذ الآن من شريط الإجراءات.</string>
+    <string name="swipe_orig_ref">النسخة الأصلية المحتفَظ بها</string>
+    <string name="swipe_mark_delete">حذف</string>
+    <string name="swipe_keep">احتفاظ</string>
+    <string name="swipe_hint">اسحب يساراً للتحديد للحذف، أو يميناً للاحتفاظ</string>
+    <string name="vault_title">الخزنة الآمنة (14 يوماً)</string>
+    <string name="vault_empty_desc">الخزنة فارغة حالياً. عند نقل الملفات للخزنة بدلاً من الحذف المباشر، تُحفظ محلياً لمدة 14 يوماً مع إمكانية استعادتها لنفس مجلدها الأصلي بضغطة واحدة.</string>
+    <string name="vault_summary" formatted="true">%1$d ملف محجوز • %2$s (يُحذف تلقائياً بعد 14 يوماً)</string>
+    <string name="vault_days_left" formatted="true">متبقٍ %1$d يوم</string>
+    <string name="vault_restore">استعادة للمجلد الأصلي</string>
+    <string name="vault_empty_action">تفريغ الخزنة نهائياً</string>
+    <string name="vault_move_action">نقل للخزنة الآمنة (14 يوماً — قابل للاستعادة)</string>
+    <string name="busy_vault">جارٍ النقل للخزنة الآمنة…</string>
+    <string name="msg_vault_moved" formatted="true">تم نقل %1$d ملف إلى الخزنة الآمنة لمدة 14 يوماً</string>
+    <string name="msg_vault_restored" formatted="true">تم استعادة &quot;%1$s&quot; إلى مكانه الأصلي</string>
+    <string name="msg_vault_restore_failed">تعذر استعادة الملف (تأكد من صلاحية الوصول للملفات)</string>
+    <string name="msg_vault_emptied">تم تفريغ الخزنة الآمنة نهائياً</string>
+    <string name="guard_notif_title">الحارس الذكي للتخزين</string>
+    <string name="guard_notif_body" formatted="true">عثرنا على %1$d ملف مكرر بحجم %2$s — اضغط للمراجعة والتنظيف.</string>
+    <string name="set_guard">الحارس الأسبوعي للتخزين</string>
+    <string name="set_guard_hint">يفحص المكررات تلقائياً مرة أسبوعياً أثناء الشحن وينبّهك فقط (لا يحذف أبداً بدون إذنك).</string>
 </resources>

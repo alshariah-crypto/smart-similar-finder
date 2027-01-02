@@ -163,4 +163,43 @@
     <string name="update_downloading_title" formatted="true">Downloading update %1$s…</string>
     <string name="notif_update_ready_title">Update ready to install</string>
     <string name="notif_update_ready_body" formatted="true">Downloaded %1$s — tap to install now.</string>
+    <string name="stage_faces">Analyzing faces &amp; expressions (AI)…</string>
+    <string name="stage_shared_search">Searching for files similar to shared item…</string>
+    <string name="reason_similar_audio_acoustic">Acoustically similar audio (PCM fingerprint)</string>
+    <string name="reason_whatsapp_sent">WhatsApp/Telegram Sent copies</string>
+    <string name="reason_old_screenshots">Old screenshots (&gt;30 days)</string>
+    <string name="reason_shared_match">Matches for shared file</string>
+    <string name="quick_presets">1-tap smart presets</string>
+    <string name="mode_whatsapp_sent">WhatsApp Sent</string>
+    <string name="mode_old_screenshots">Old screenshots</string>
+    <string name="face_eyes_smile">☺ Eyes open &amp; smiling</string>
+    <string name="face_eyes_open">◉ Eyes open</string>
+    <string name="face_eyes_closed">⚠ Eyes closed</string>
+    <string name="insights_title">Smart Duplicate Insights</string>
+    <string name="insights_top_folder">Top duplicate-heavy folder</string>
+    <string name="review_now">Review</string>
+    <string name="swipe_btn">Swipe review</string>
+    <string name="swipe_title">Quick Swipe Review</string>
+    <string name="swipe_done_title">Review complete!</string>
+    <string name="swipe_done_body" formatted="true">%1$d files marked for delete or move. Execute from the action bar.</string>
+    <string name="swipe_orig_ref">Original copy kept</string>
+    <string name="swipe_mark_delete">Delete</string>
+    <string name="swipe_keep">Keep</string>
+    <string name="swipe_hint">Swipe left to mark for delete, right to keep</string>
+    <string name="vault_title">Safe Quarantine Vault (14 days)</string>
+    <string name="vault_empty_desc">Vault is empty. Moving files here instead of deleting immediately keeps them recoverable for 14 days with 1-tap restore to their original folder.</string>
+    <string name="vault_summary" formatted="true">%1$d quarantined files • %2$s (auto-expires after 14 days)</string>
+    <string name="vault_days_left" formatted="true">%1$d days left</string>
+    <string name="vault_restore">Restore to original folder</string>
+    <string name="vault_empty_action">Empty vault permanently</string>
+    <string name="vault_move_action">Move to Safe Vault (14-day recovery)</string>
+    <string name="busy_vault">Moving to Safe Vault…</string>
+    <string name="msg_vault_moved" formatted="true">Moved %1$d files to Safe Vault for 14 days</string>
+    <string name="msg_vault_restored" formatted="true">Restored &quot;%1$s&quot; to original location</string>
+    <string name="msg_vault_restore_failed">Could not restore file (check storage permission)</string>
+    <string name="msg_vault_emptied">Safe Vault emptied</string>
+    <string name="guard_notif_title">Smart Storage Guard</string>
+    <string name="guard_notif_body" formatted="true">Found %1$d duplicate files (%2$s) — tap to review &amp; clean.</string>
+    <string name="set_guard">Weekly Storage Guard</string>
+    <string name="set_guard_hint">Scans weekly while charging and notifies you only (never auto-deletes).</string>
 </resources>

@@ -62,6 +62,26 @@ class MainActivity : ComponentActivity(), Host {
         enableEdgeToEdge()
         vm.host = this
         setContent { AppTheme { AppRoot(vm) } }
+        if (savedInstanceState == null) handleShareIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleShareIntent(intent)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun handleShareIntent(intent: Intent?) {
+        if (intent?.action != Intent.ACTION_SEND) return
+        val uri: Uri? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+        } else {
+            intent.getParcelableExtra(Intent.EXTRA_STREAM)
+        }
+        if (uri != null) {
+            vm.startFindSimilar(uri, intent.type)
+        }
     }
 
     override fun onResume() {

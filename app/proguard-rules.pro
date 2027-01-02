@@ -5,6 +5,8 @@
 -dontwarn org.bouncycastle.**
 -keep class com.tom_roush.pdfbox.** { *; }
 -dontwarn com.tom_roush.pdfbox.**
+-keep class com.google.mlkit.** { *; }
+-dontwarn com.google.mlkit.**
 -dontwarn javax.annotation.**
 -dontwarn autovalue.shaded.**
 -dontwarn com.google.auto.value.**

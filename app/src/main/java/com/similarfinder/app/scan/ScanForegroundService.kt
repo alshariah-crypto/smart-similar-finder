@@ -53,16 +53,37 @@ object ScanController {
     @Volatile internal var pendingScanId: Long = 0L
     @Volatile internal var pendingMode: ScanMode = ScanMode.ALL
     @Volatile internal var pendingSettings: ScanSettings = ScanSettings()
+    @Volatile internal var pendingSharedUri: android.net.Uri? = null
+    @Volatile internal var pendingSharedMime: String? = null
 
     fun start(context: Context, mode: ScanMode, settings: ScanSettings) {
         val id = idGen.incrementAndGet()
         pendingScanId = id
         pendingMode = mode
         pendingSettings = settings
+        pendingSharedUri = null
+        pendingSharedMime = null
         _state.value = BackgroundScanState.Running(
             id,
             mode,
             ScanProgress(context.getString(R.string.stage_listing))
+        )
+        val intent = Intent(context, ScanForegroundService::class.java)
+            .setAction(ScanForegroundService.ACTION_START)
+        ContextCompat.startForegroundService(context, intent)
+    }
+
+    fun startFindSimilar(context: Context, uri: android.net.Uri, mime: String?, settings: ScanSettings) {
+        val id = idGen.incrementAndGet()
+        pendingScanId = id
+        pendingMode = ScanMode.ALL
+        pendingSettings = settings
+        pendingSharedUri = uri
+        pendingSharedMime = mime
+        _state.value = BackgroundScanState.Running(
+            id,
+            ScanMode.ALL,
+            ScanProgress(context.getString(R.string.stage_shared_search))
         )
         val intent = Intent(context, ScanForegroundService::class.java)
             .setAction(ScanForegroundService.ACTION_START)
@@ -128,9 +149,11 @@ class ScanForegroundService : Service() {
                 val scanId = ScanController.pendingScanId
                 val mode = ScanController.pendingMode
                 val settings = ScanController.pendingSettings
-                val initial = ScanProgress(getString(R.string.stage_listing))
+                val sharedUri = ScanController.pendingSharedUri
+                val sharedMime = ScanController.pendingSharedMime
+                val initial = ScanProgress(getString(if (sharedUri != null) R.string.stage_shared_search else R.string.stage_listing))
                 startAsForeground(buildProgressNotification(initial))
-                beginScan(scanId, mode, settings)
+                beginScan(scanId, mode, settings, sharedUri, sharedMime)
                 return START_NOT_STICKY
             }
             else -> {
@@ -153,7 +176,13 @@ class ScanForegroundService : Service() {
         ServiceCompat.startForeground(this, NOTIF_PROGRESS_ID, notification, type)
     }
 
-    private fun beginScan(scanId: Long, mode: ScanMode, settings: ScanSettings) {
+    private fun beginScan(
+        scanId: Long,
+        mode: ScanMode,
+        settings: ScanSettings,
+        sharedUri: android.net.Uri?,
+        sharedMime: String?
+    ) {
         scanJob?.cancel()
         acquireWakeLock()
         val nm = getSystemService(NotificationManager::class.java)
@@ -162,7 +191,7 @@ class ScanForegroundService : Service() {
         scanJob = scope.launch {
             try {
                 val engine = ScanEngine(applicationContext)
-                val result = engine.scan(mode, settings) { p ->
+                val progressCb: (ScanProgress) -> Unit = { p ->
                     ScanController.update(BackgroundScanState.Running(scanId, mode, p))
                     val now = System.currentTimeMillis()
                     if (now - lastNotifyMs >= 450L || (p.total > 0 && p.done >= p.total)) {
@@ -170,7 +199,14 @@ class ScanForegroundService : Service() {
                         notifySafe(NOTIF_PROGRESS_ID, buildProgressNotification(p))
                     }
                 }
-                com.similarfinder.app.data.ScanHistoryStore.save(applicationContext, mode, result)
+                val result = if (sharedUri != null) {
+                    engine.findSimilarTo(sharedUri, sharedMime, settings, progressCb)
+                } else {
+                    engine.scan(mode, settings, progressCb)
+                }
+                if (sharedUri == null) {
+                    com.similarfinder.app.data.ScanHistoryStore.save(applicationContext, mode, result)
+                }
                 ScanController.update(BackgroundScanState.Finished(scanId, mode, result))
                 releaseWakeLock()
                 ServiceCompat.stopForeground(this@ScanForegroundService, ServiceCompat.STOP_FOREGROUND_REMOVE)

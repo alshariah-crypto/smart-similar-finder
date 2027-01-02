@@ -47,15 +47,19 @@ import androidx.compose.material.icons.rounded.DriveFileMove
 import androidx.compose.material.icons.rounded.FolderZip
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Scale
+import androidx.compose.material.icons.rounded.Screenshot
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.Swipe
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.AlertDialog
@@ -119,6 +123,7 @@ import com.similarfinder.app.MainViewModel
 import com.similarfinder.app.R
 import com.similarfinder.app.Screen
 import com.similarfinder.app.data.DuplicateGroup
+import com.similarfinder.app.data.FaceTag
 import com.similarfinder.app.data.FileItem
 import com.similarfinder.app.data.FileKind
 import com.similarfinder.app.data.KeepRule
@@ -157,12 +162,16 @@ private fun reasonLabel(r: MatchReason): String = stringResource(
         MatchReason.AI_IMAGE -> R.string.reason_ai_image
         MatchReason.SIMILAR_VIDEO -> R.string.reason_similar_video
         MatchReason.SIMILAR_AUDIO -> R.string.reason_similar_audio
+        MatchReason.SIMILAR_AUDIO_ACOUSTIC -> R.string.reason_similar_audio_acoustic
         MatchReason.SIMILAR_TEXT -> R.string.reason_similar_text
         MatchReason.AI_TEXT -> R.string.reason_ai_text
         MatchReason.SCANNED_PDF -> R.string.reason_scanned_pdf
         MatchReason.SIMILAR_SIZE -> R.string.reason_similar_size
         MatchReason.BLURRY_PHOTOS -> R.string.reason_blurry
         MatchReason.LARGE_FILES -> R.string.reason_large
+        MatchReason.WHATSAPP_SENT -> R.string.reason_whatsapp_sent
+        MatchReason.OLD_SCREENSHOTS -> R.string.reason_old_screenshots
+        MatchReason.SHARED_MATCH -> R.string.reason_shared_match
     }
 )
 
@@ -201,6 +210,8 @@ fun AppRoot(vm: MainViewModel) {
         onCancel = { vm.cancelTransfer() }
     )
     if (st.showSettings) SettingsDialog(st, vm)
+    if (st.showVault) VaultDialog(st.vaultEntries, vm)
+    if (st.showSwipeReview) SwipeReviewDialog(st.visibleGroups, st.selected, vm)
     if (st.showUpdateDialog && st.updateInfo != null) UpdateDialog(st, vm)
     st.compareGroup?.let { CompareDialog(it, st.selected, vm) }
     st.preview?.let { PreviewDialog(it) { vm.preview(null) } }
@@ -216,6 +227,24 @@ private fun HomeScreen(st: com.similarfinder.app.UiState, vm: MainViewModel) {
                 .statusBarsPadding().padding(20.dp)
         ) {
             Row(Modifier.align(Alignment.TopEnd), verticalAlignment = Alignment.CenterVertically) {
+                IconButton({ vm.showVault(true) }) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            Icons.Rounded.Lock,
+                            contentDescription = stringResource(R.string.vault_title),
+                            tint = Color.White
+                        )
+                        if (st.vaultEntries.isNotEmpty()) {
+                            Box(
+                                Modifier
+                                    .size(9.dp)
+                                    .align(Alignment.TopEnd)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF69F0AE))
+                            )
+                        }
+                    }
+                }
                 IconButton({ vm.onUpdateIconClick() }) {
                     Box(contentAlignment = Alignment.Center) {
                         if (st.checkingUpdate || st.updateDownloadFraction >= 0f) {
@@ -288,6 +317,7 @@ private fun HomeScreen(st: com.similarfinder.app.UiState, vm: MainViewModel) {
                 ) { vm.showUpdateDialog(true) }
             }
             st.savedScan?.let { saved ->
+                InsightsCard(saved) { vm.openSavedScan() }
                 val reclaim = saved.result.groups.sumOf { it.reclaimable }
                 Card(
                     Modifier.fillMaxWidth().clickable { vm.openSavedScan() },
@@ -304,6 +334,22 @@ private fun HomeScreen(st: com.similarfinder.app.UiState, vm: MainViewModel) {
                             )
                         }
                         TextButton({ vm.openSavedScan() }) { Text(stringResource(R.string.open)) }
+                    }
+                }
+            }
+            if (st.vaultEntries.isNotEmpty()) {
+                Card(
+                    Modifier.fillMaxWidth().clickable { vm.showVault(true) },
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                ) {
+                    Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Lock, null, tint = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(stringResource(R.string.vault_title), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            Text(stringResource(R.string.vault_summary, st.vaultEntries.size, size(st.vaultTotalBytes)), fontSize = 11.sp)
+                        }
+                        TextButton({ vm.showVault(true) }) { Text(stringResource(R.string.open)) }
                     }
                 }
             }
@@ -336,6 +382,19 @@ private fun HomeScreen(st: com.similarfinder.app.UiState, vm: MainViewModel) {
             if (Build.VERSION.SDK_INT >= 33 && !st.notificationsOk) {
                 NoticeCard(stringResource(R.string.perm_notif_title), stringResource(R.string.perm_notif_body),
                     stringResource(R.string.perm_grant)) { vm.host?.requestNotificationPermission() }
+            }
+
+            // ---- اختصارات التنظيف الذكية ----
+            Text(stringResource(R.string.quick_presets), fontWeight = FontWeight.Bold, fontSize = 15.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                FilledTonalButton({ vm.startScan(ScanMode.WHATSAPP_SENT) }, Modifier.weight(1f), shape = RoundedCornerShape(14.dp)) {
+                    Icon(Icons.Rounded.Send, null, Modifier.size(16.dp)); Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.mode_whatsapp_sent), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                FilledTonalButton({ vm.startScan(ScanMode.OLD_SCREENSHOTS) }, Modifier.weight(1f), shape = RoundedCornerShape(14.dp)) {
+                    Icon(Icons.Rounded.Screenshot, null, Modifier.size(16.dp)); Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.mode_old_screenshots), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
 
             Text(stringResource(R.string.choose_type), fontWeight = FontWeight.Bold, fontSize = 16.sp)
@@ -442,6 +501,11 @@ private fun ResultsScreen(st: com.similarfinder.app.UiState, vm: MainViewModel) 
                         Text(stringResource(R.string.results_title), fontWeight = FontWeight.Bold, fontSize = 18.sp)
                         Text(stringResource(R.string.results_summary, groups.size, size(reclaimable)), fontSize = 12.sp)
                     }
+                    if (groups.isNotEmpty()) {
+                        IconButton({ vm.showSwipeReview(true) }) {
+                            Icon(Icons.Rounded.Swipe, stringResource(R.string.swipe_btn), tint = Color.White)
+                        }
+                    }
                     var keepMenu by remember { mutableStateOf(false) }
                     Box {
                         TextButton({ keepMenu = true }, colors = ButtonDefaults.textButtonColors(contentColor = Color.White)) {
@@ -494,8 +558,18 @@ private fun ResultsScreen(st: com.similarfinder.app.UiState, vm: MainViewModel) 
             onDismissRequest = { confirmDelete = false },
             title = { Text(stringResource(R.string.confirm_delete_title)) },
             text = {
-                Text(stringResource(if (st.useTrash) R.string.confirm_delete_trash else R.string.confirm_delete_perm,
-                    st.selected.size, size(st.selectedBytes)))
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(stringResource(if (st.useTrash) R.string.confirm_delete_trash else R.string.confirm_delete_perm,
+                        st.selected.size, size(st.selectedBytes)))
+                    FilledTonalButton(
+                        onClick = { confirmDelete = false; vm.moveSelectedToVault() },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Rounded.Lock, null, Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.vault_move_action), fontSize = 12.sp)
+                    }
+                }
             },
             confirmButton = {
                 TextButton({ confirmDelete = false; vm.deleteSelected() }) {
@@ -594,6 +668,14 @@ private fun ItemRow(
             Text("${size(item.size)}$dim$sharpTxt • $date", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = .7f))
             Text(item.folder.removePrefix("/storage/emulated/0/"), maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 10.sp,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = .5f))
+            FaceBadgeText(item.faceTag)?.let { fb ->
+                Text(
+                    fb,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (item.faceTag == FaceTag.EYES_CLOSED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.tertiary
+                )
+            }
             if (isKeep) Text(stringResource(R.string.best_keep), fontSize = 11.sp, color = MaterialTheme.colorScheme.tertiary, fontWeight = FontWeight.Bold)
         }
         if (showStar) {
@@ -872,6 +954,14 @@ private fun ComparePane(
             Text(size(item.size), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
             if (item.width > 0) Text("${item.width}×${item.height}", fontSize = 11.sp)
             if (item.sharpness >= 0f) Text(stringResource(R.string.sharpness_short, item.sharpness.roundToInt()), fontSize = 11.sp)
+            FaceBadgeText(item.faceTag)?.let { fb ->
+                Text(
+                    fb,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (item.faceTag == FaceTag.EYES_CLOSED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.tertiary
+                )
+            }
             Text(date, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = .65f))
             Text(
                 item.folder.removePrefix("/storage/emulated/0/"),
@@ -993,7 +1083,12 @@ private fun SettingsDialog(st: com.similarfinder.app.UiState, vm: MainViewModel)
                 SwitchRow(stringResource(R.string.set_hidden), null, s.includeHidden) { vm.updateSettings(s.copy(includeHidden = it)) }
                 SwitchRow(stringResource(R.string.set_trash), stringResource(R.string.set_trash_hint), st.useTrash) { vm.setUseTrash(it) }
                 SwitchRow(stringResource(R.string.set_pergroup), stringResource(R.string.set_pergroup_hint), st.perGroupFolders) { vm.setPerGroup(it) }
+                SwitchRow(stringResource(R.string.set_guard), stringResource(R.string.set_guard_hint), st.storageGuardEnabled) { vm.setStorageGuard(it) }
                 SwitchRow(stringResource(R.string.set_auto_update), stringResource(R.string.set_auto_update_hint), st.autoCheckUpdates) { vm.setAutoCheckUpdates(it) }
+                OutlinedButton({ vm.showSettings(false); vm.showVault(true) }, Modifier.fillMaxWidth()) {
+                    Icon(Icons.Rounded.Lock, null, Modifier.size(16.dp)); Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.vault_title))
+                }
                 if (!st.batteryUnrestricted) {
                     OutlinedButton({ vm.host?.openBatterySettings() }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.perm_bg_title)) }
                 }

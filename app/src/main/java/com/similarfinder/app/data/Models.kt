@@ -6,18 +6,25 @@ enum class FileKind { IMAGE, VIDEO, AUDIO, DOCUMENT, OTHER }
 
 /** نوع التطابق الذي وُجدت به المجموعة. */
 enum class MatchReason {
-    EXACT,          // محتوى مطابق 100% (SHA-256)
-    SIMILAR_IMAGE,  // تشابه بصري (pHash + dHash + ألوان + انعكاس أفقي)
-    AI_IMAGE,       // تشابه دلالي بالذكاء الاصطناعي (Embeddings)
-    SIMILAR_VIDEO,  // تشابه فيديو (إطارات مفتاحية + مدة)
-    SIMILAR_AUDIO,  // تشابه صوت (العنوان/الفنان + المدة)
-    SIMILAR_TEXT,   // تشابه مستندات (MinHash/SimHash)
-    AI_TEXT,        // تشابه معنوي للنص بالذكاء الاصطناعي
-    SCANNED_PDF,    // ملفات PDF ممسوحة ضوئياً متشابهة بصرياً
-    SIMILAR_SIZE,   // حجم متقارب (احتمال أقل)
-    BLURRY_PHOTOS,  // صور ضبابية أو مهزوزة
-    LARGE_FILES     // ملفات ضخمة تستهلك مساحة كبيرة
+    EXACT,                  // محتوى مطابق 100% (SHA-256)
+    SIMILAR_IMAGE,          // تشابه بصري (pHash + dHash + ألوان + انعكاس أفقي)
+    AI_IMAGE,               // تشابه دلالي بالذكاء الاصطناعي (Embeddings)
+    SIMILAR_VIDEO,          // تشابه فيديو (إطارات مفتاحية + مدة)
+    SIMILAR_AUDIO,          // تشابه صوت (العنوان/الفنان + المدة)
+    SIMILAR_AUDIO_ACOUSTIC, // تشابه صوت بالبصمة الصوتية الحقيقية (PCM/طيف)
+    SIMILAR_TEXT,           // تشابه مستندات (MinHash/SimHash)
+    AI_TEXT,                // تشابه معنوي للنص بالذكاء الاصطناعي
+    SCANNED_PDF,            // ملفات PDF ممسوحة ضوئياً متشابهة بصرياً
+    SIMILAR_SIZE,           // حجم متقارب (احتمال أقل)
+    BLURRY_PHOTOS,          // صور ضبابية أو مهزوزة
+    LARGE_FILES,            // ملفات ضخمة تستهلك مساحة كبيرة
+    WHATSAPP_SENT,          // وسائط واتساب/تيليجرام المرسلة
+    OLD_SCREENSHOTS,        // لقطات شاشة قديمة (+30 يوماً)
+    SHARED_MATCH            // نتائج البحث العكسي لملف مُشارك
 }
+
+/** تصنيف جودة الوجوه في الصورة (من ML Kit محلياً). */
+enum class FaceTag { NONE, EYES_SMILE, EYES_OPEN, EYES_CLOSED }
 
 data class FileItem(
     val id: String,                 // مفتاح فريد (المسار أو معرف MediaStore)
@@ -32,7 +39,8 @@ data class FileItem(
     val height: Int = 0,
     val durationMs: Long = 0,
     val isMediaStore: Boolean = false,
-    val sharpness: Float = -1f
+    val sharpness: Float = -1f,
+    val faceTag: FaceTag = FaceTag.NONE
 ) {
     val extension: String get() = name.substringAfterLast('.', "").lowercase()
     val folder: String get() = path?.substringBeforeLast('/', "") ?: ""
@@ -52,7 +60,10 @@ data class DuplicateGroup(
     val bestId: String = keepId
 ) {
     val isCleanerGroup: Boolean
-        get() = reason == MatchReason.BLURRY_PHOTOS || reason == MatchReason.LARGE_FILES
+        get() = reason == MatchReason.BLURRY_PHOTOS ||
+            reason == MatchReason.LARGE_FILES ||
+            reason == MatchReason.WHATSAPP_SENT ||
+            reason == MatchReason.OLD_SCREENSHOTS
 
     val reclaimable: Long
         get() = if (keepId.isEmpty()) items.sumOf { it.size }
@@ -70,7 +81,9 @@ enum class ScanMode(val kinds: Set<FileKind>) {
     OTHER(setOf(FileKind.OTHER)),
     SIZE(setOf(FileKind.IMAGE, FileKind.VIDEO, FileKind.AUDIO, FileKind.DOCUMENT, FileKind.OTHER)),
     BLURRY(setOf(FileKind.IMAGE)),
-    LARGE(setOf(FileKind.IMAGE, FileKind.VIDEO, FileKind.AUDIO, FileKind.DOCUMENT, FileKind.OTHER))
+    LARGE(setOf(FileKind.IMAGE, FileKind.VIDEO, FileKind.AUDIO, FileKind.DOCUMENT, FileKind.OTHER)),
+    WHATSAPP_SENT(setOf(FileKind.IMAGE, FileKind.VIDEO, FileKind.AUDIO, FileKind.DOCUMENT)),
+    OLD_SCREENSHOTS(setOf(FileKind.IMAGE))
 }
 
 data class ScanSettings(

@@ -66,6 +66,7 @@ object ScanHistoryStore {
                             .put("durationMs", f.durationMs)
                             .put("isMediaStore", f.isMediaStore)
                             .put("sharpness", f.sharpness.toDouble())
+                            .put("faceTag", f.faceTag.name)
                     )
                 }
                 gArr.put(
@@ -102,7 +103,10 @@ object ScanHistoryStore {
             for (i in 0 until gArr.length()) {
                 val go = gArr.getJSONObject(i)
                 val reason = MatchReason.valueOf(go.getString("reason"))
-                val isCleaner = reason == MatchReason.BLURRY_PHOTOS || reason == MatchReason.LARGE_FILES
+                val isCleaner = reason == MatchReason.BLURRY_PHOTOS ||
+                    reason == MatchReason.LARGE_FILES ||
+                    reason == MatchReason.WHATSAPP_SENT ||
+                    reason == MatchReason.OLD_SCREENSHOTS
                 val iArr = go.getJSONArray("items")
                 val items = ArrayList<FileItem>()
                 for (j in 0 until iArr.length()) {
@@ -124,7 +128,8 @@ object ScanHistoryStore {
                             height = io.optInt("height", 0),
                             durationMs = io.optLong("durationMs", 0L),
                             isMediaStore = io.optBoolean("isMediaStore", false),
-                            sharpness = io.optDouble("sharpness", -1.0).toFloat()
+                            sharpness = io.optDouble("sharpness", -1.0).toFloat(),
+                            faceTag = try { FaceTag.valueOf(io.optString("faceTag", "NONE")) } catch (_: Throwable) { FaceTag.NONE }
                         )
                     )
                 }

@@ -14,6 +14,8 @@ import com.similarfinder.app.actions.FileActions
 import com.similarfinder.app.actions.TransferController
 import com.similarfinder.app.actions.TransferKind
 import com.similarfinder.app.actions.TransferState
+import com.similarfinder.app.actions.VaultEntry
+import com.similarfinder.app.actions.VaultManager
 import com.similarfinder.app.data.DuplicateGroup
 import com.similarfinder.app.data.FileItem
 import com.similarfinder.app.data.FileKind
@@ -28,6 +30,7 @@ import com.similarfinder.app.scan.FeatureCache
 import com.similarfinder.app.scan.FileLister
 import com.similarfinder.app.scan.ScanController
 import com.similarfinder.app.scan.ScanResult
+import com.similarfinder.app.scan.StorageGuardWorker
 import com.similarfinder.app.update.AppUpdater
 import com.similarfinder.app.update.UpdateInfo
 import kotlinx.coroutines.Dispatchers
@@ -54,6 +57,7 @@ data class UiState(
     val useTrash: Boolean = true,
     val perGroupFolders: Boolean = true,
     val autoCheckUpdates: Boolean = true,
+    val storageGuardEnabled: Boolean = true,
     val language: String = "sys", // "sys" | "ar" | "en"
     val busy: String? = null,
     val busyFraction: Float = -1f,
@@ -69,6 +73,9 @@ data class UiState(
     val updateDownloadFraction: Float = -1f,
     val downloadedUpdateApk: File? = null,
     val showSettings: Boolean = false,
+    val showVault: Boolean = false,
+    val showSwipeReview: Boolean = false,
+    val vaultEntries: List<VaultEntry> = emptyList(),
     val preview: FileItem? = null,
     val compareGroupId: Int? = null,
     val freedBytes: Long = 0,
@@ -83,6 +90,7 @@ data class UiState(
         get() = kindFilter?.let { k -> groups.filter { it.kind == k } } ?: groups
     val compareGroup: DuplicateGroup?
         get() = compareGroupId?.let { id -> groups.firstOrNull { it.id == id } }
+    val vaultTotalBytes: Long get() = vaultEntries.sumOf { it.size }
 }
 
 /** عمليات تحتاج واجهة النظام (نوافذ/أذونات) ينفذها النشاط. */
@@ -107,6 +115,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             useTrash = prefs.getBoolean("trash", true),
             perGroupFolders = prefs.getBoolean("pergroup", true),
             autoCheckUpdates = prefs.getBoolean("autoupdate", true),
+            storageGuardEnabled = prefs.getBoolean("guard", true),
             language = prefs.getString("lang", "sys") ?: "sys",
             totalFreedBytes = ScanHistoryStore.totalFreedBytes(ctx),
             totalDeletedCount = ScanHistoryStore.totalDeletedCount(ctx)
@@ -127,10 +136,94 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     init {
         refreshPermissions()
         loadSavedScan()
+        refreshVault()
         observeBackgroundScan()
         observeBackgroundTransfer()
+        StorageGuardWorker.syncSchedule(ctx, _state.value.storageGuardEnabled)
         if (_state.value.autoCheckUpdates) {
             checkForUpdates(manual = false)
+        }
+    }
+
+    fun refreshVault() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val entries = VaultManager.listEntries(ctx)
+            _state.update { it.copy(vaultEntries = entries) }
+        }
+    }
+
+    fun showVault(v: Boolean) {
+        if (v) refreshVault()
+        _state.update { it.copy(showVault = v) }
+    }
+
+    fun showSwipeReview(v: Boolean) = _state.update { it.copy(showSwipeReview = v) }
+
+    fun setStorageGuard(v: Boolean) {
+        prefs.edit().putBoolean("guard", v).apply()
+        _state.update { it.copy(storageGuardEnabled = v) }
+        StorageGuardWorker.syncSchedule(ctx, v)
+    }
+
+    fun startFindSimilar(uri: Uri, mime: String?) {
+        if (!_state.value.permissionsOk) { host?.requestPermissions(); return }
+        _state.update {
+            it.copy(
+                screen = Screen.SCANNING,
+                mode = ScanMode.ALL,
+                progress = ScanProgress(ctx.getString(R.string.stage_shared_search)),
+                selected = emptySet(),
+                kindFilter = null,
+                compareGroupId = null,
+                freedBytes = 0
+            )
+        }
+        ScanController.startFindSimilar(ctx, uri, mime, _state.value.settings)
+    }
+
+    fun moveSelectedToVault() {
+        val items = _state.value.selectedItems
+        if (items.isEmpty()) return
+        viewModelScope.launch {
+            _state.update { it.copy(busy = ctx.getString(R.string.busy_vault), busyFraction = -1f) }
+            val r = withContext(Dispatchers.IO) { VaultManager.moveToVault(ctx, items) }
+            if (r.moved.isNotEmpty()) removeItems(r.moved)
+            val entries = withContext(Dispatchers.IO) { VaultManager.listEntries(ctx) }
+            _state.update {
+                it.copy(
+                    busy = null,
+                    vaultEntries = entries,
+                    message = ctx.getString(R.string.msg_vault_moved, r.moved.size, r.failed.size)
+                )
+            }
+        }
+    }
+
+    fun restoreVaultEntry(entry: VaultEntry) {
+        viewModelScope.launch {
+            val ok = withContext(Dispatchers.IO) { VaultManager.restore(ctx, entry) }
+            val entries = withContext(Dispatchers.IO) { VaultManager.listEntries(ctx) }
+            _state.update {
+                it.copy(
+                    vaultEntries = entries,
+                    message = ctx.getString(if (ok) R.string.msg_vault_restored else R.string.msg_vault_restore_failed, entry.originalName)
+                )
+            }
+        }
+    }
+
+    fun deleteVaultEntry(entry: VaultEntry) {
+        viewModelScope.launch(Dispatchers.IO) {
+            VaultManager.deletePermanently(ctx, entry)
+            val entries = VaultManager.listEntries(ctx)
+            _state.update { it.copy(vaultEntries = entries) }
+        }
+    }
+
+    fun emptyVault() {
+        viewModelScope.launch(Dispatchers.IO) {
+            VaultManager.emptyVault(ctx)
+            _state.update { it.copy(vaultEntries = emptyList(), message = ctx.getString(R.string.msg_vault_emptied)) }
         }
     }
 

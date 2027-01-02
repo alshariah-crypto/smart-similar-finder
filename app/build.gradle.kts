@@ -12,8 +12,8 @@ android {
         applicationId = "com.similarfinder.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "1.3.0"
+        versionCode = 5
+        versionName = "1.4.0"
     }
 
     splits {
@@ -74,15 +74,17 @@ dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.documentfile:documentfile:1.0.1")
     implementation("androidx.exifinterface:exifinterface:1.3.7")
+    implementation("androidx.work:work-runtime-ktx:2.9.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 
     // Thumbnails (images + video frames)
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("io.coil-kt:coil-video:2.7.0")
 
-    // On-device AI (MediaPipe): image embeddings + text embeddings
+    // On-device AI (MediaPipe + ML Kit Face Detection for Best-Shot)
     implementation("com.google.mediapipe:tasks-vision:0.10.14")
     implementation("com.google.mediapipe:tasks-text:0.10.14")
+    implementation("com.google.mlkit:face-detection:16.1.7")
 
     // PDF text extraction
     implementation("com.tom-roush:pdfbox-android:2.0.27.0")
